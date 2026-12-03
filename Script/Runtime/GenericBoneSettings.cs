@@ -8,7 +8,13 @@ namespace ShaderMotion {
 // So the recorder and the decoder must both read this list from the same avatar, and editing it
 // after recording makes older recordings decode onto the wrong bones.
 // Missing (null) entries keep their slots, so deleting a bone doesn't shift the bones after it.
-public class GenericBoneSettings : MonoBehaviour {
+// It's only needed in the editor (the recorder mesh bakes the bones in), so in VRChat projects it's
+// marked IEditorOnly: the SDK strips it silently on upload instead of warning and "auto fixing" it away.
+public class GenericBoneSettings : MonoBehaviour
+#if SHADERMOTION_VRCSDK
+	, VRC.SDKBase.IEditorOnly
+#endif
+{
 	public Transform[] bones = new Transform[0];
 
 	public static Transform[] GetBones(Animator animator) {

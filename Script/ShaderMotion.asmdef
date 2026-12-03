@@ -1,3 +1,10 @@
 ﻿{
-	"name": "ShaderMotion"
+	"name": "ShaderMotion",
+	"versionDefines": [
+		{
+			"name": "com.vrchat.base",
+			"expression": "",
+			"define": "SHADERMOTION_VRCSDK"
+		}
+	]
 }
