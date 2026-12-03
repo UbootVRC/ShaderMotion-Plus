@@ -45,6 +45,8 @@ public class MeshRecorder {
 				recorder.sharedMaterials.LastOrDefault()).ToArray();
 			recorder.localBounds = recorder.sharedMesh.bounds;
 		}
+		// describe the recording for decoders outside Unity (Blender add-on)
+		MotionManifest.Write(animator, path.Replace(".asset", ".shadermotion.json"), recorder.rootBone);
 		EditorUtility.SetDirty(recorder);
 		AssetDatabase.SaveAssets();
 		return recorder;

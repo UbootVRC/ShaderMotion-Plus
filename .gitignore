@@ -11,3 +11,7 @@ desktop.ini
 *.mp4
 *.mkv
 *.unitypackage
+
+# Python bytecode (Blender add-on tests)
+__pycache__/
+*.pyc
