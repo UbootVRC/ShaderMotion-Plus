@@ -9,7 +9,7 @@
 
 ## Fork: recording physbones and other extra bones
 
-*Status: physbone recording has been tested working in VRChat by one tester. The Blender importer passes automated tests but hasn't been tried on a real recording yet.*
+*Status: physbone recording has been tested working in VRChat by one tester. The Blender importer and blendshape recording pass automated tests (Blender, and Unity for the mesh generation) but haven't been tried on a real recording yet.*
 
 1. **Pick the bones.** Add a `GenericBoneSettings` component to the avatar root (next to the Animator). Click **Add PhysBone chains** to append every transform a VRC PhysBone moves, and/or select other bones in the Hierarchy (e.g. ones moved by animations) and click **Add selected**.
 2. **Build the recorder** as usual (`CreateMeshRecorder` / *Setup Motion Recorder*). It now also encodes those bones: 3 slots each, from slot 145 up, room for ~500 bones. It also writes `<Avatar>Recorder.shadermotion.json` (the **manifest**) next to the recorder asset, in the `auto` folder. If you built the recorder before this existed, use *Animator ⋮ → ExportMotionManifest* instead of rebuilding.
@@ -17,9 +17,17 @@
 4. **Decode**, either in Blender (below, recommended for Blender users) or in Unity with a `MotionPlayer` on the *same avatar* with the *same* `GenericBoneSettings` list. Its PhysBones are switched off while playing so they don't fight the recorded motion (`Disable Phys Bones`).
 5. **Save a clip** with *Animator → AnimationRecorder*. **Raw bone transforms** (on by default) saves plain rotation curves for every bone plus hips position, for exporting the same skeleton to FBX/Blender. Turn it off for upstream's retargetable humanoid muscle curves.
 
+### Recording blendshapes (facial expressions, visemes, face tracking)
+
+1. Add a `BlendShapeSettings` component to the avatar root. Pick the face mesh (the one with the most blendshapes is preselected) and click a preset: **Face tracking** (Unified Expressions / ARKit / SRanipal names like `jawOpen`, `eyeBlinkLeft`, `mouthSmileLeft`…), **Visemes and blink**, or **All shapes**. Presets only append, so you can combine them or add more meshes.
+2. **Build the recorder** as above. For every listed mesh it swaps in a copy (`auto/<Avatar><Mesh>Shapes.mesh`) that looks and animates exactly like the original but carries a few hidden "probe" vertices, plus the recorder material. Whatever moves the face (visemes, OSC face tracking, gesture expressions, toggles) ends up in the video with no extra animator setup. Upload the avatar with the swapped meshes in place. **Restore original meshes** on the component puts the originals back.
+3. In Blender the importer keys the matching **shape keys** (by name, on meshes the armature deforms, preferring the mesh named like the Unity renderer). Weights from 0 to 200% are kept.
+
+Each blendshape takes 1 slot. Slots are counted down from slot 1664 and share space with generic bones (~1500 slots in total: e.g. 300 physbones + 600 shapes). The inspector shows what's left. As with bones, only **append** to the list after recording with it. The recorder also writes a small header with a fingerprint of the slot layout, so the Blender importer warns if the manifest doesn't match the video. Blendshapes aren't decoded by Unity's `MotionPlayer` / *AnimationRecorder* yet, only by the Blender add-on.
+
 ### Importing straight into Blender (no Unity baking)
 
-The `Blender~` folder holds a Blender add-on (2.93 to 4.5+) that decodes the video directly onto your avatar's armature: humanoid bones, physbones and hips movement. Unity ignores this folder because of the `~` in its name.
+The `Blender~` folder holds a Blender add-on (2.93 to 4.5+) that decodes the video directly onto your avatar's armature and meshes: humanoid bones, physbones, hips movement and blendshapes (as shape-key animation). Unity ignores this folder because of the `~` in its name.
 
 1. **Install ffmpeg** once, e.g. `winget install Gyan.FFmpeg`. Or download it and set its path in the add-on's preferences.
 2. **Install the add-on:** zip the `Blender~/shadermotion_import` folder, then in Blender go to *Edit → Preferences → Add-ons → Install from Disk* (on 4.2+ it's in the ⌄ menu at the top right) and enable *ShaderMotion Import*.
@@ -28,7 +36,7 @@ The `Blender~` folder holds a Blender add-on (2.93 to 4.5+) that decodes the vid
 
 Bones are matched by name, and Unity's axes are lined up with Blender's automatically from the rest pose. Bone roll and FBX axis settings don't matter, but the armature's rest pose should match the avatar in Unity. Frames are resampled to the scene's frame rate. The recording should be the full, uncropped VRChat view, since the data grid spans the whole frame. Hips movement is relative to the recorder's root, so walking only appears if the recorder root stays fixed in the world (upstream's *Setup* prefab does this).
 
-Tests: `blender -b --factory-startup --python-exit-code 1 --python "Blender~/tests/test_import.py"` encodes a known pose the way the recorder shader does, imports it, and checks every bone's position.
+Tests: `blender -b --factory-startup --python-exit-code 1 --python "Blender~/tests/test_import.py"` encodes a known pose and blendshape weights the way the recorder shader does, imports them, and checks every bone's position and shape key. `Tests~/UnityShapeTest.cs` checks the probe mesh generation inside Unity (instructions at its top).
 
 Important: the video stores slot numbers, not bone names. Entry *i* of the list always lands in the same slots, so only **append** to the list after you've recorded with it. Missing entries keep their slots.
 

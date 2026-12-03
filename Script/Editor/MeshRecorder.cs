@@ -33,8 +33,9 @@ public class MeshRecorder {
 			var genericBones = GenericBoneSettings.GetBones(animator);
 			var skel = new Skeleton(animator, genericBones);
 			var morph = new Morph(animator);
-			var layout = new MotionLayout(skel, morph);
-			var gen = new MeshRecorderGen{skel=skel, morph=morph, layout=layout};
+			var manifest = MotionManifest.Create(animator, recorder.rootBone);
+			var layout = new MotionLayout(skel, morph, shapeCount:BlendShapeSettings.GetShapes(animator)?.Length ?? 0);
+			var gen = new MeshRecorderGen{skel=skel, morph=morph, layout=layout, fingerprint=manifest.fingerprint};
 			var bones = gen.CreateMeshSkinned(mesh, smr?.sharedMesh, smr?.bones, line:line);
 			if(genericBones != null)
 				Debug.Log($"[ShaderMotion] Recorder includes {layout.bones.Skip(HumanTrait.BoneCount).Count(x => x != null)}"
@@ -44,9 +45,10 @@ public class MeshRecorder {
 			recorder.sharedMaterials = (smr?.sharedMaterials ?? new Material[0]).Append(
 				recorder.sharedMaterials.LastOrDefault()).ToArray();
 			recorder.localBounds = recorder.sharedMesh.bounds;
+			ShapeRecorder.Apply(animator, layout);
+			// describe the recording for decoders outside Unity (Blender add-on)
+			MotionManifest.Write(manifest, animator, path.Replace(".asset", ".shadermotion.json"));
 		}
-		// describe the recording for decoders outside Unity (Blender add-on)
-		MotionManifest.Write(animator, path.Replace(".asset", ".shadermotion.json"), recorder.rootBone);
 		EditorUtility.SetDirty(recorder);
 		AssetDatabase.SaveAssets();
 		return recorder;
@@ -91,8 +93,9 @@ public class MeshRecorder {
 
 			var skel = new Skeleton(animator);
 			var morph = new Morph(animator);
-			var layout = new MotionLayout(skel, morph);
-			var gen = new MeshRecorderGen{skel=skel, morph=morph, layout=layout};
+			var manifest = MotionManifest.Create(animator, recorder.rootBone);
+			var layout = new MotionLayout(skel, morph, shapeCount:BlendShapeSettings.GetShapes(animator)?.Length ?? 0);
+			var gen = new MeshRecorderGen{skel=skel, morph=morph, layout=layout, fingerprint=manifest.fingerprint};
 			gen.CreateTexture(tex);
 			
 			for(int b=0; b<skel.bones.Length; b++) {

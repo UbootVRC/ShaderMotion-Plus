@@ -152,8 +152,25 @@ for n in recorded:
     axes[n] = (pre, post, sign, slots)
     bone_entries.append(dict(transform=idx[n], human="Hips" if n == "Hips" else "", slots=slots,
                              preQ=[*pre[1:], pre[0]], postQ=[*post[1:], post[0]], sign=list(sign)))
-manifest = solve.Manifest(dict(format="shadermotion-manifest", version=1, humanScale=human_scale,
-                               positionScale=2, transforms=transforms, bones=bone_entries))
+# blendshapes: two on "Body", one that no mesh has; "Hat" also has jawOpen but isn't the recorded renderer
+shape_entries = [dict(renderer="Body", name="jawOpen", slot=1664), dict(renderer="Body", name="mouthSmileLeft", slot=1663),
+                 dict(renderer="Body", name="notThere", slot=1662), dict(renderer="Body", name="dropped", slot=-1)]
+FP = 0x5A3
+header_values = {141: 0.75, **{142 + i: ((FP >> (4 * i) & 15) + 0.5) / 16 for i in range(3)}}
+manifest_data = dict(format="shadermotion-manifest", version=2, humanScale=human_scale, positionScale=2,
+                     transforms=transforms, bones=bone_entries, shapes=shape_entries, headerSlot=141, fingerprint=FP)
+manifest = solve.Manifest(manifest_data)
+for mesh_name, keys in (("Body", ["jawOpen", "mouthSmileLeft", "other"]), ("Hat", ["jawOpen"])):
+    me = bpy.data.meshes.new(mesh_name)
+    me.from_pydata([(0, 0, 1.6), (0.1, 0, 1.6), (0, 0.1, 1.6)], [], [(0, 1, 2)])
+    ob = bpy.data.objects.new(mesh_name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.parent = arm_obj
+    ob.modifiers.new("Armature", 'ARMATURE').object = arm_obj
+    ob.shape_key_add(name="Basis")
+    for k in keys:
+        ob.shape_key_add(name=k)
+true_weights = rng.uniform(0, 1.6, (4, 2))  # (frames, shapes)
 
 # poses: random local rotations on recorded bones, hips moved and turned
 F = 4
@@ -191,6 +208,8 @@ for f in range(F):
             ang = swing_twist_angles(solve.q_to_mat(Q))
             for i in range(3):
                 values[slots[i]] = ang[i] / np.pi / sign[i]
+    values.update(header_values)
+    values[1664], values[1663] = true_weights[f] / 2
     frames.append(codec.render_frame(values))
     true_unity.append((dict(rot), hips_root_pos.copy()))
     # expected Blender pose: heads from Unity FK, tails from the rest bone vector rotated by the delta
@@ -240,4 +259,27 @@ for f in range(F):
         worst = max(worst, e)
 check(worst < 2e-3, f"posed heads/tails match the encoded pose over {F} frames, max error {worst:.1e} m")
 check(len(action.name) > 0, "action created")
+
+print("blendshapes")
+body, hat = bpy.data.objects["Body"].data.shape_keys, bpy.data.objects["Hat"].data.shape_keys
+worst = 0
+for f in range(F):
+    bpy.context.scene.frame_set(1 + f)
+    for j, k in enumerate(["jawOpen", "mouthSmileLeft"]):
+        worst = max(worst, abs(body.key_blocks[k].value - true_weights[f, j]))
+check(worst < 1e-3, f"shape key weights match the recording (up to 160%), max error {worst:.1e}")
+check(hat.animation_data is None, "same-named shape on another mesh left alone")
+check(any("notThere" in m for _, m in reports), "missing shape reported")
+check(body.key_blocks["other"].value == 0, "unrecorded shape untouched")
+
+print("header")
+ok, _ = manifest.check_header(values)
+check(ok, "header matches the manifest")
+other = solve.Manifest(dict(manifest_data, fingerprint=FP ^ 0x010))
+check(not other.check_header(values)[0], "changed layout is detected")
+old_video = smi.decode_frames(manifest, [codec.render_frame({}) for _ in range(2)])
+ok, why = manifest.check_header(old_video)
+check(not ok and "older recorder" in why, "video without header is detected")
+v1 = solve.Manifest(dict(manifest_data, version=1, shapes=None, fingerprint=None))
+check(v1.check_header(old_video)[0] and not v1.shapes, "version 1 manifests still load and skip the check")
 print("ALL TESTS PASSED")

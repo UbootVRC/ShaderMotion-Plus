@@ -124,11 +124,14 @@ def make_continuous(q):
 
 # ---------------- manifest ----------------
 
+HEADER_MARKER = 0.75
+
+
 class Manifest:
     def __init__(self, data):
         if data.get("format") != "shadermotion-manifest":
             raise ValueError("Not a ShaderMotion manifest (.shadermotion.json)")
-        if data.get("version", 0) > 1:
+        if data.get("version", 0) > 2:
             raise ValueError(f"Manifest version {data['version']} is newer than this add-on understands")
         self.avatar = data.get("avatar", "")
         self.human_scale = float(data["humanScale"])
@@ -148,7 +151,15 @@ class Manifest:
                 sign=np.array(b["sign"], dtype=np.float64)))
         hips = [b for b in self.bones if b["human"] == "Hips"]
         self.hips = hips[0] if hips else None
-        self.slots = np.unique(np.concatenate([b["slots"] for b in self.bones] + [np.zeros(0, np.int64)]))
+        # blendshapes (version 2+): value = 0.5 * weight/100
+        self.shapes = [dict(renderer=x.get("renderer", ""), name=x["name"], slot=int(x["slot"]))
+                       for x in data.get("shapes") or [] if int(x["slot"]) >= 0]
+        # header (version 2+): marker + 12-bit layout fingerprint, 4 bits per slot
+        self.fingerprint = data.get("fingerprint")
+        self.header_slot = int(data.get("headerSlot", 141))
+        header = np.arange(self.header_slot, self.header_slot + 4) if self.fingerprint is not None else []
+        self.slots = np.unique(np.concatenate([b["slots"] for b in self.bones] + [[x["slot"] for x in self.shapes]]
+                                              + [header, np.zeros(0, np.int64)]).astype(np.int64))
         self.slots = self.slots[self.slots >= 0]
         self._col = {int(s): i for i, s in enumerate(self.slots)}
         for i, p in enumerate(self.parent):  # Unity writes ancestors first; rely on it
@@ -167,6 +178,29 @@ class Manifest:
         for t, p in enumerate(self.parent):
             out[:, t] = local[:, t] if p < 0 else qmul(out[:, p], local[:, t])
         return out
+
+    def column(self, values, slot):
+        return np.asarray(values)[:, self._col[int(slot)]]
+
+    def check_header(self, values):
+        """Compare the video's header with this manifest. Returns (ok, message)."""
+        if self.fingerprint is None:
+            return True, ""
+        h = np.median(np.stack([self.column(values, self.header_slot + i) for i in range(4)], -1), axis=0)
+        if abs(h[0] - HEADER_MARKER) > 0.1:
+            return False, ("The video has no ShaderMotion-Plus header: it was recorded with an older recorder"
+                           " (or the wrong layer), so blendshapes and physbones may not line up with this manifest.")
+        fp = sum(int(np.clip(np.floor(v * 16), 0, 15)) << (4 * i) for i, v in enumerate(h[1:]))
+        if fp != self.fingerprint:
+            return False, ("The video's slot layout doesn't match this manifest (bones or blendshape lists changed"
+                           " since recording?). Use the manifest from when it was recorded.")
+        return True, ""
+
+    def decode_shapes(self, values):
+        """Blendshape weights as fractions (1 = 100%), (F, len(self.shapes))."""
+        if not self.shapes:
+            return np.zeros((len(values), 0))
+        return np.stack([self.column(values, x["slot"]) * 2 for x in self.shapes], -1)
 
     def decode(self, values):
         """values: (F, len(self.slots)) decoded slot values.

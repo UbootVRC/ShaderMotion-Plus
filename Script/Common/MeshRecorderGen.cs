@@ -7,6 +7,7 @@ public class MeshRecorderGen {
 	public Skeleton skel;
 	public Morph morph;
 	public MotionLayout layout;
+	public int fingerprint = -1; // layout fingerprint for the header slots, -1 = no header
 	int getParentAndMatrixPair(int b, out Matrix4x4 mat0, out Matrix4x4 mat1) {
 		var p = skel.parents[b];
 		while(p >= 0 && skel.dummy[p])
@@ -81,7 +82,20 @@ public class MeshRecorderGen {
 				matrices.Add(mat1); boneWeights.Add(new BoneWeight{boneIndex0=boneMap[0], weight0=1});
 			}
 		}
-		
+		if(fingerprint >= 0) { // header quads: constant values, baked into the second vertex's offset
+			const float s = 0.01f;
+			var origin = (Vector3)bindposes[boneMap[0]].inverse.GetColumn(3);
+			foreach(var (slot, value) in MotionLayout.HeaderValues(fingerprint)) {
+				slotToVert[slot] = boneWeights.Count + 1;
+				uvs.Add(new Vector2(slot, 0));
+				matrices.Add(Matrix4x4.TRS(origin, Quaternion.identity, s * Vector3.one));
+				boneWeights.Add(new BoneWeight{boneIndex0=boneMap[0], weight0=1});
+				uvs.Add(new Vector2(7/*axis: pos.y / PositionScale*/, 1/*sign*/));
+				matrices.Add(Matrix4x4.TRS(origin + Vector3.up * (2*value*s), Quaternion.identity, s * Vector3.one));
+				boneWeights.Add(new BoneWeight{boneIndex0=boneMap[0], weight0=1});
+			}
+		}
+
 		var vertices = new List<Vector3>(mesh.vertices);
 		var normals  = new List<Vector3>(mesh.normals);
 		var tangents = new List<Vector4>(mesh.tangents);

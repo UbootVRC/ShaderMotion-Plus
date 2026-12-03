@@ -6,10 +6,10 @@ when the recorder is built, or via the Animator's "ExportMotionManifest" menu) a
 bl_info = {
     "name": "ShaderMotion Import",
     "author": "ShaderMotion-Plus contributors",
-    "version": (0, 1, 0),
+    "version": (0, 2, 0),
     "blender": (2, 93, 0),
     "location": "File > Import > ShaderMotion Video",
-    "description": "Decode ShaderMotion recordings (humanoid + physbones) onto an armature",
+    "description": "Decode ShaderMotion recordings (humanoid, physbones, blendshapes) onto an armature",
     "category": "Import-Export",
 }
 
@@ -62,12 +62,12 @@ def _bones_parents_first(arm_data):
     return order
 
 
-def _fcurves(obj, action):
-    """F-curve collection that obj will actually play. Blender 4.4+ (layered/slotted actions) only
-    evaluates the slot assigned to the object, so create and assign one explicitly."""
-    ad = obj.animation_data
+def _fcurves(idb, action, id_type='OBJECT'):
+    """F-curve collection that idb (an object or shape-key datablock) will actually play. Blender 4.4+
+    (layered/slotted actions) only evaluates the slot assigned to it, so create and assign one explicitly."""
+    ad = idb.animation_data
     if hasattr(action, "layers") and hasattr(action, "slots"):
-        slot = ad.action_slot or action.slots.new(id_type='OBJECT', name=obj.name)
+        slot = ad.action_slot or action.slots.new(id_type=id_type, name=idb.name)
         ad.action_slot = slot
         layer = action.layers[0] if len(action.layers) else action.layers.new("Layer")
         strip = layer.strips[0] if len(layer.strips) else layer.strips.new(type='KEYFRAME')
@@ -108,8 +108,58 @@ def decode_frames(manifest, frames, layer=0, progress=None):
     return np.array(values)
 
 
+def _deformed_meshes(arm_obj):
+    out = []
+    for obj in bpy.data.objects:
+        if obj.type != 'MESH' or not obj.data.shape_keys:
+            continue
+        if obj.parent == arm_obj or any(m.type == 'ARMATURE' and m.object == arm_obj for m in obj.modifiers):
+            out.append(obj)
+    return out
+
+
+def apply_shapes(arm_obj, manifest, values, frame_start=1, action_name="ShaderMotion"):
+    """Key the recorded blendshapes onto the shape keys of meshes deformed by arm_obj.
+    Returns (number of shape keys animated, names not found)."""
+    if not manifest.shapes:
+        return 0, []
+    weights = manifest.decode_shapes(values)
+    meshes = _deformed_meshes(arm_obj)
+    frames = frame_start + np.arange(len(values), dtype=np.float32)
+    by_mesh, missing = {}, []
+    for i, shape in enumerate(manifest.shapes):
+        renderer = shape["renderer"].rsplit("/", 1)[-1]
+        # prefer the mesh named like the Unity renderer (Blender may add .001), else any mesh with the key
+        ranked = sorted(meshes, key=lambda o: (_norm(o.name.split(".")[0]) != _norm(renderer), o.name))
+        hit = next((o for o in ranked if shape["name"] in o.data.shape_keys.key_blocks), None)
+        if hit is None:
+            missing.append(shape["name"])
+        else:
+            by_mesh.setdefault(hit, []).append(i)
+    for obj, idx in by_mesh.items():
+        key = obj.data.shape_keys
+        if key.animation_data is None:
+            key.animation_data_create()
+        action = bpy.data.actions.new(f"{action_name} {obj.name}")
+        key.animation_data.action = action
+        fcurves = _fcurves(key, action, 'KEY')
+        for i in idx:
+            name = manifest.shapes[i]["name"]
+            kb = key.key_blocks[name]
+            w = weights[:, i]
+            kb.slider_max = max(kb.slider_max, float(np.ceil(w.max() * 10) / 10))
+            kb.slider_min = min(kb.slider_min, float(np.floor(w.min() * 10) / 10))
+            _write_curves(fcurves, f'key_blocks["{bpy.utils.escape_identifier(name)}"].value',
+                          frames, w[:, None], "Shapes")
+    return sum(len(v) for v in by_mesh.values()), missing
+
+
 def apply_motion(arm_obj, manifest, values, frame_start=1, action_name="ShaderMotion", report=print):
-    """Turn decoded slot values (F, slots) into an action on arm_obj. Returns the action."""
+    """Turn decoded slot values (F, slots) into an action on arm_obj, plus shape-key actions on the
+    meshes it deforms. Returns the armature action."""
+    ok, why = manifest.check_header(values)
+    if not ok:
+        report({'WARNING'}, why)
     local, hips_pos, scale = manifest.decode(values)
     delta_u = solve.qmul(manifest.chain(local), solve.qconj(manifest.rest_root_rot)[None])  # (F, T, 4)
 
@@ -150,6 +200,8 @@ def apply_motion(arm_obj, manifest, values, frame_start=1, action_name="ShaderMo
             _write_curves(fcurves, base + ".location", frames, loc, name)
     action["shadermotion_avatar_scale"] = float(np.median(scale))
 
+    shape_count, shape_missing = apply_shapes(arm_obj, manifest, values, frame_start, action_name)
+
     recorded = {b["transform"] for b in manifest.bones}
     missing = [manifest.names[x] for x in sorted(recorded - set(matched))]
     msg = (f"Imported {len(values)} frames onto {len(result)} bones "
@@ -157,6 +209,11 @@ def apply_motion(arm_obj, manifest, values, frame_start=1, action_name="ShaderMo
     if missing:
         msg += f" {len(missing)} recorded bones not found in the armature: " + ", ".join(missing[:8]) \
                + ("..." if len(missing) > 8 else "")
+    if manifest.shapes:
+        msg += f" {shape_count} shape keys animated."
+        if shape_missing:
+            msg += f" {len(shape_missing)} not found on the armature's meshes: " \
+                   + ", ".join(shape_missing[:8]) + ("..." if len(shape_missing) > 8 else "")
     report({'INFO'}, msg)
     return action
 

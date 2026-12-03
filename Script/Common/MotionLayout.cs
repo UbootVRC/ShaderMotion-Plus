@@ -7,7 +7,9 @@ namespace ShaderMotion {
 public class MotionLayout {
 	public readonly int[][] bones;
 	public readonly int[] blends;
-	public MotionLayout(Skeleton skeleton, Morph morph, (int,int,int)[] boneLayout=null, (int,int,int)[] blendLayout=null) {
+	public readonly int[] shapes; // video slot per BlendShapeSettings entry, -1 = no room
+	public MotionLayout(Skeleton skeleton, Morph morph, (int,int,int)[] boneLayout=null, (int,int,int)[] blendLayout=null,
+			int shapeCount=0) {
 		bones = new int[skeleton.bones.Length][];
 		int index = -1;
 		foreach(var (start, length, bone) in boneLayout??defaultHumanLayout) {
@@ -25,6 +27,7 @@ public class MotionLayout {
 			Debug.Assert(index == endIndex);
 		}
 		// generic bones (physbones etc.): 3 swing-twist slots each, in list order after the reserved range
+		int genericEnd = GenericSlotStart;
 		for(int b=HumanTrait.BoneCount, slot=GenericSlotStart; b<skeleton.bones.Length; b++, slot+=3) {
 			if(slot+3 > GenericSlotEnd) {
 				Debug.LogWarning($"[ShaderMotion] Only the first {MaxGenericBones} generic bones fit in the video;"
@@ -32,7 +35,15 @@ public class MotionLayout {
 				break;
 			}
 			bones[b] = new[]{slot, slot+1, slot+2};
+			genericEnd = slot+3;
 		}
+		// blendshapes: 1 slot each, counting down from the end of the generic range, so adding shapes never
+		// moves a bone and vice versa. Shapes that would overlap the generic bones are dropped.
+		shapes = Enumerable.Range(0, shapeCount).Select(k => GenericSlotEnd-1-k)
+			.Select(slot => slot >= genericEnd ? slot : -1).ToArray();
+		if(shapes.Contains(-1))
+			Debug.LogWarning($"[ShaderMotion] Only {shapes.Count(x => x >= 0)} of {shapeCount} blendshapes fit next to"
+				+ $" the generic bones; the rest are not recorded.");
 		blends = Enumerable.Repeat(-1, morph.blends.Length).ToArray();
 		index = -1;
 		foreach(var (start, length, blend) in blendLayout??defaultBlendLayout) {
@@ -48,6 +59,22 @@ public class MotionLayout {
 	public const int GenericSlotStart = 145;
 	public const int GenericSlotEnd = 37 * 45;
 	public const int MaxGenericBones = (GenericSlotEnd - GenericSlotStart) / 3;
+
+	// Header in upstream's reserved range: a marker, then a 12-bit fingerprint of the slot layout
+	// (4 bits per slot, coarse enough to survive video compression). Decoders compare it with the manifest.
+	public const int HeaderSlot = 141;
+	public const float HeaderMarker = 0.75f;
+	public static (int slot, float value)[] HeaderValues(int fingerprint) {
+		return new[]{(HeaderSlot, HeaderMarker)}.Concat(Enumerable.Range(0, 3).Select(i =>
+			(HeaderSlot+1+i, ((fingerprint >> (4*i) & 15) + 0.5f) / 16))).ToArray();
+	}
+
+	// rough count of unused data slots for the editor UIs
+	public static int SlotsFree(Animator animator) {
+		return GenericSlotEnd - GenericSlotStart
+			- 3 * (GenericBoneSettings.GetBones(animator)?.Length ?? 0)
+			- (BlendShapeSettings.GetShapes(animator)?.Length ?? 0);
+	}
 
 	public static (int, int, int)[] defaultBlendLayout = new []{
 		( 80, 2, (int)BlendSpacePreset.LipSync),

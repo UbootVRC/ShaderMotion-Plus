@@ -12,7 +12,7 @@ namespace ShaderMotion {
 // Written next to the recorder asset whenever a recorder is built, or via Animator > ExportMotionManifest.
 public static class MotionManifest {
 	public const string Format = "shadermotion-manifest";
-	public const int Version = 1;
+	public const int Version = 2; // 2: shapes, header fingerprint
 
 	[System.Serializable] public class TransformEntry {
 		public string name;
@@ -31,6 +31,11 @@ public static class MotionManifest {
 		public float[] postQ;
 		public float[] sign;
 	}
+	[System.Serializable] public class ShapeEntry {
+		public string renderer; // SkinnedMeshRenderer path relative to the Animator
+		public string name;     // blendshape name
+		public int slot;        // video slot, value = 0.5 * weight/100. -1 = not stored
+	}
 	[System.Serializable] public class Manifest {
 		public string format = Format;
 		public int version = Version;
@@ -43,11 +48,15 @@ public static class MotionManifest {
 		public int tileRadix = 3;
 		public TransformEntry[] transforms;
 		public BoneEntry[] bones;
+		public ShapeEntry[] shapes;
+		public int headerSlot = MotionLayout.HeaderSlot;
+		public int fingerprint;     // 12-bit hash of bones[].slots and shapes[], also stored in the video header
 	}
 
 	public static Manifest Create(Animator animator, Transform recorderRoot=null) {
 		var skel = new Skeleton(animator, GenericBoneSettings.GetBones(animator));
-		var layout = new MotionLayout(skel, new Morph(animator));
+		var shapeSettings = BlendShapeSettings.GetShapes(animator) ?? new BlendShapeSettings.Shape[0];
+		var layout = new MotionLayout(skel, new Morph(animator), shapeCount:shapeSettings.Length);
 		var root = animator.transform;
 
 		var transforms = new List<TransformEntry>();
@@ -83,23 +92,42 @@ public static class MotionManifest {
 				preQ = Q(axes.preQ), postQ = Q(axes.postQ), sign = V(axes.sign),
 			});
 		}
+		var shapes = shapeSettings.Select((s, k) => new ShapeEntry{
+			renderer = s.renderer ? AnimationUtility.CalculateTransformPath(s.renderer.transform, root) : "",
+			name = s.name ?? "",
+			slot = layout.shapes[k],
+		}).ToArray();
 		return new Manifest{
 			avatar = animator.avatar ? animator.avatar.name : animator.name,
 			recorderRoot = recorderRoot && recorderRoot != root ? AnimationUtility.CalculateTransformPath(recorderRoot, root) : "",
 			humanScale = skel.humanScale,
 			transforms = transforms.ToArray(),
 			bones = bones.ToArray(),
+			shapes = shapes,
+			fingerprint = Fingerprint(transforms, bones, shapes),
 		};
 	}
+	// FNV-1a over what decides which slot holds what. Only compared, never recomputed outside Unity.
+	static int Fingerprint(List<TransformEntry> transforms, List<BoneEntry> bones, ShapeEntry[] shapes) {
+		var text = string.Join("\n", bones.Select(b => $"{transforms[b.transform].path}:{string.Join(",", b.slots)}")
+			.Concat(shapes.Select(s => $"{s.renderer}/{s.name}:{s.slot}")));
+		uint h = 2166136261;
+		foreach(var c in System.Text.Encoding.UTF8.GetBytes(text))
+			h = (h ^ c) * 16777619;
+		return (int)((h ^ (h >> 12) ^ (h >> 24)) & 0xFFF);
+	}
 	public static string Write(Animator animator, string path, Transform recorderRoot=null) {
+		return Write(Create(animator, recorderRoot), animator, path);
+	}
+	public static string Write(Manifest manifest, Animator animator, string path) {
 		if(EditorApplication.isPlaying)
 			Debug.LogWarning("[ShaderMotion] Exporting the manifest in play mode: the rest pose may be wrong."
 				+ " Export it in edit mode with the avatar unposed.", animator);
-		var manifest = Create(animator, recorderRoot);
 		System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path));
 		System.IO.File.WriteAllText(path, JsonUtility.ToJson(manifest, true));
 		AssetDatabase.ImportAsset(path);
-		Debug.Log($"[ShaderMotion] Wrote motion manifest ({manifest.bones.Length} bones) to {path}",
+		Debug.Log($"[ShaderMotion] Wrote motion manifest ({manifest.bones.Length} bones,"
+			+ $" {manifest.shapes.Count(s => s.slot >= 0)} blendshapes) to {path}",
 			AssetDatabase.LoadAssetAtPath<Object>(path));
 		return path;
 	}
