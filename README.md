@@ -2,7 +2,21 @@
 
 > **Fork note:** this is a work-in-progress fork of [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion) (via the [CuteWaterBeary mirror](https://github.com/CuteWaterBeary/ShaderMotion)), with upstream's unreleased Unity 2022 changes merged in.
 > Goal: record **physbone transforms and per-blendshape weights** in addition to humanoid bones, so a VRChat recording can be brought into Blender without re-animating.
-> Everything below is the original upstream documentation. MIT licensed. See `LICENSE.txt`.
+> Everything below the fork sections is the original upstream documentation. MIT licensed. See `LICENSE.txt`.
+
+## Fork: recording physbones and other extra bones
+
+*Status: compiles against Unity 2022.3, not yet tested in VRChat.*
+
+1. **Pick the bones.** Add a `GenericBoneSettings` component to the avatar root (next to the Animator). Click **Add PhysBone chains** to append every transform a VRC PhysBone moves, and/or select other bones in the Hierarchy (e.g. ones moved by animations) and click **Add selected**.
+2. **Build the recorder** as usual (`CreateMeshRecorder` / *Setup Motion Recorder*). It now also encodes those bones: 3 slots each, from slot 145 up, room for ~500 bones.
+3. **Record** in VRChat as usual (layer 0, one avatar).
+4. **Decode** in Unity with a `MotionPlayer` on the *same avatar* with the *same* `GenericBoneSettings` list. Its PhysBones are switched off while playing so they don't fight the recorded motion (`Disable Phys Bones`).
+5. **Save a clip** with *Animator → AnimationRecorder*. **Raw bone transforms** (on by default) saves plain rotation curves for every bone plus hips position, for exporting the same skeleton to FBX/Blender. Turn it off for upstream's retargetable humanoid muscle curves.
+
+Important: the video stores slot numbers, not bone names. Entry *i* of the list always lands in the same slots, so only **append** to the list after you've recorded with it. Missing entries keep their slots.
+
+Known limits: rotation only (PhysBone stretch/squish isn't recorded yet), ~0.5° steps per angle, and generic bones overlap the stripes used by layers 1+.
 
 **The audience plays the video stream** in different+any+multiple VRChat worlds, and **watches a 3D avatar puppet following the encoded motion**.
 

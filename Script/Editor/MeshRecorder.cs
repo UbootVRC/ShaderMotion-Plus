@@ -30,11 +30,15 @@ public class MeshRecorder {
 			var mesh = recorder.sharedMesh;
 			mesh.Clear(); // avoid polluting blendshapes
 			
-			var skel = new Skeleton(animator);
+			var genericBones = GenericBoneSettings.GetBones(animator);
+			var skel = new Skeleton(animator, genericBones);
 			var morph = new Morph(animator);
 			var layout = new MotionLayout(skel, morph);
 			var gen = new MeshRecorderGen{skel=skel, morph=morph, layout=layout};
 			var bones = gen.CreateMeshSkinned(mesh, smr?.sharedMesh, smr?.bones, line:line);
+			if(genericBones != null)
+				Debug.Log($"[ShaderMotion] Recorder includes {layout.bones.Skip(HumanTrait.BoneCount).Count(x => x != null)}"
+					+ $" generic bones from GenericBoneSettings.", recorder);
 
 			recorder.bones = bones;
 			recorder.sharedMaterials = (smr?.sharedMaterials ?? new Material[0]).Append(

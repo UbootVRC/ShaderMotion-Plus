@@ -11,6 +11,10 @@ namespace ShaderMotion {
 public class AnimRecorder {
 	[SerializeField]
 	Animator animator;
+	// true: save plain transform curves for every bone (same-skeleton export, e.g. to Blender).
+	// false: save humanoid muscle curves (retargetable to other avatars, upstream behaviour).
+	[SerializeField]
+	bool rawTransforms;
 	GameObjectRecorder recorder;
 	Transform[] proxies;
 
@@ -18,9 +22,16 @@ public class AnimRecorder {
 	public static implicit operator bool(AnimRecorder r) {
 		return !object.ReferenceEquals(r, null) && r.recorder;
 	}
-	public AnimRecorder(Animator animator) {
+	public AnimRecorder(Animator animator, bool rawTransforms=false) {
 		this.animator = animator;
+		this.rawTransforms = rawTransforms;
 		this.recorder = new GameObjectRecorder(animator.gameObject);
+		if(rawTransforms) {
+			this.proxies = new Transform[0];
+			bindHumanBoneTransforms();
+			bindGenericBones();
+			return;
+		}
 		this.proxies  = new Transform[HumanTrait.BoneCount];
 
 		var hideFlags = HideFlags.DontSaveInEditor; // | HideFlags.HideInHierarchy
@@ -31,6 +42,36 @@ public class AnimRecorder {
 			proxies[i].SetParent(proxyRoot, false);
 		}
 		bindProxies();
+		bindGenericBones();
+	}
+	void bindHumanBoneTransforms() {
+		var seen = new HashSet<Transform>();
+		for(int i=0; i<HumanTrait.BoneCount; i++) {
+			var bone = animator.GetBoneTransform((HumanBodyBones)i);
+			if(!bone || !seen.Add(bone))
+				continue;
+			var path = AnimationUtility.CalculateTransformPath(bone, animator.transform);
+			if(i == (int)HumanBodyBones.Hips)
+				for(int j=0; j<3; j++)
+					recorder.Bind(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalPosition."+axes[j]));
+			for(int j=0; j<4; j++)
+				recorder.Bind(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation."+axes[j]));
+		}
+	}
+	// generic bones (physbones etc.) are saved as plain transform rotation curves in either mode
+	void bindGenericBones() {
+		var count = 0;
+		var skip = new HashSet<Transform>(Enumerable.Range(0, HumanTrait.BoneCount)
+			.Select(i => animator.GetBoneTransform((HumanBodyBones)i)).Where(t => t));
+		foreach(var bone in GenericBoneSettings.GetBones(animator) ?? new Transform[0])
+			if(bone && bone.IsChildOf(animator.transform) && skip.Add(bone)) {
+				var path = AnimationUtility.CalculateTransformPath(bone, animator.transform);
+				for(int j=0; j<4; j++)
+					recorder.Bind(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation."+axes[j]));
+				count++;
+			}
+		if(count > 0)
+			Debug.Log($"[ShaderMotion] Recording rotation curves for {count} generic bones.", animator);
 	}
 	public void BindComponent(Component component) {
 		recorder.BindComponent(component);
@@ -91,6 +132,10 @@ public class AnimRecorder {
 	private HumanPose humanPose;
 	private HumanPoseHandler humanPoseHandler;
 	public void TakeSnapshot(float deltaTime) {
+		if(rawTransforms) {
+			recorder.TakeSnapshot(deltaTime);
+			return;
+		}
 		if(humanPoseHandler == null)
 			humanPoseHandler = new HumanPoseHandler(animator.avatar, animator.transform);
 		humanPoseHandler.GetHumanPose(ref humanPose);
@@ -122,6 +167,10 @@ public class AnimRecorder {
 #else
 		recorder.SaveToClip(clip, fps);
 #endif
+		if(rawTransforms) {
+			RemoveConstantCurves(clip);
+			return;
+		}
 
 		var rootCurves = new AnimationCurve[7];
 		var muscleCurves = new AnimationCurve[HumanTrait.MuscleCount];
@@ -189,6 +238,7 @@ class AnimRecorderWindow : EditorWindow {
 	Animator animator;
 	AnimationClip clip;
 	int frameRate = 30;
+	bool rawTransforms = true;
 #if UNITY_2019_4_OR_NEWER
 	float keyframeReduction = 0.5f;
 #endif
@@ -196,6 +246,10 @@ class AnimRecorderWindow : EditorWindow {
 		animator = (Animator)EditorGUILayout.ObjectField("Animator", animator, typeof(Animator), true);
 		clip = (AnimationClip)EditorGUILayout.ObjectField("Output clip", clip, typeof(AnimationClip), false);
 		frameRate = EditorGUILayout.IntSlider("Frame rate", frameRate, 1, 120);
+		using(new EditorGUI.DisabledScope(recorder))
+			rawTransforms = EditorGUILayout.Toggle(new GUIContent("Raw bone transforms",
+				"On: plain rotation curves for every bone, for the same skeleton (FBX / Blender export).\n"
+				+ "Off: humanoid muscle curves, retargetable to other avatars (upstream behaviour)."), rawTransforms);
 #if UNITY_2019_4_OR_NEWER
 		keyframeReduction = EditorGUILayout.Slider("Keyframe reduction %", keyframeReduction, 0, 100);
 #endif
@@ -203,7 +257,7 @@ class AnimRecorderWindow : EditorWindow {
 		if(!recorder) {
 			using(new EditorGUI.DisabledScope(!animator || !clip || !EditorApplication.isPlaying))
 				if(GUILayout.Button("Start")) {
-					recorder = new AnimRecorder(animator);
+					recorder = new AnimRecorder(animator, rawTransforms);
 					foreach(var smr in animator.GetComponentsInChildren<SkinnedMeshRenderer>())
 						recorder.BindComponent(smr);
 				}

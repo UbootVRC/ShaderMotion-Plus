@@ -22,7 +22,8 @@ public class Skeleton {
 			.Concat(genericBones ?? Enumerable.Empty<Transform>()).ToArray();
 		axes  = Enumerable.Range(0, HumanTrait.BoneCount)
 			.Select(i => new HumanAxes(animator.avatar, (HumanBodyBones)i))
-			.Concat((genericBones ?? Enumerable.Empty<Transform>()).Select(t => new HumanAxes(t))).ToArray();
+			.Concat((genericBones ?? Enumerable.Empty<Transform>()).Select(t => t ? new HumanAxes(t)
+				: new HumanAxes{postQ=Quaternion.identity, preQ=Quaternion.identity, sign=Vector3.one})).ToArray();
 		// add dummy human bones so that animation on missing UpperChest is handled correctly
 		dummy = new bool[bones.Length];
 		foreach(var (i, p) in dummyHumanBones)

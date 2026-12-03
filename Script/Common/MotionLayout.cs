@@ -24,6 +24,15 @@ public class MotionLayout {
 			}
 			Debug.Assert(index == endIndex);
 		}
+		// generic bones (physbones etc.): 3 swing-twist slots each, in list order after the reserved range
+		for(int b=HumanTrait.BoneCount, slot=GenericSlotStart; b<skeleton.bones.Length; b++, slot+=3) {
+			if(slot+3 > GenericSlotEnd) {
+				Debug.LogWarning($"[ShaderMotion] Only the first {MaxGenericBones} generic bones fit in the video;"
+					+ $" {skeleton.bones.Length-b} more are not recorded.");
+				break;
+			}
+			bones[b] = new[]{slot, slot+1, slot+2};
+		}
 		blends = Enumerable.Repeat(-1, morph.blends.Length).ToArray();
 		index = -1;
 		foreach(var (start, length, blend) in blendLayout??defaultBlendLayout) {
@@ -32,6 +41,13 @@ public class MotionLayout {
 			index += length;
 		}
 	}
+
+	// Generic bones start after upstream's reserved slots (130~144) and stop before column 37,
+	// where the mirrored stripe of layer 1 begins. Layers 2+ would overlap them too,
+	// so generic bones assume a single recorded avatar on layer 0.
+	public const int GenericSlotStart = 145;
+	public const int GenericSlotEnd = 37 * 45;
+	public const int MaxGenericBones = (GenericSlotEnd - GenericSlotStart) / 3;
 
 	public static (int, int, int)[] defaultBlendLayout = new []{
 		( 80, 2, (int)BlendSpacePreset.LipSync),

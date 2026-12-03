@@ -12,12 +12,16 @@ public struct HumanAxes {
 	public Quaternion preQ;  // bone.localRotation * postQ == preQ * SwingTwist(sign * degrees)
 	public Vector3 sign;     // abs(sign) != 1 is possible for custom limit range
 	public HumanAxes(Transform bone, Vector3 dir=new Vector3()) {
-		if(dir == Vector3.zero) { // guess bone direction
+		if(dir == Vector3.zero) { // guess bone direction (twist axis) in the bone's local space
+			// Must only depend on the local rest pose: the recorder and the decoder build these axes
+			// separately, and any mismatch would rotate every decoded generic bone.
+			// (upstream overwrote this with a world-space "down" vector, which depends on the avatar's world pose)
 			foreach(Transform c in bone)
 				dir += c.localPosition;
-			if(dir == Vector3.zero)
+			if(dir == Vector3.zero && bone.parent)
 				dir = -bone.InverseTransformPoint(bone.parent.position);
-			dir = bone.InverseTransformVector(Vector3.down);
+			if(dir == Vector3.zero)
+				dir = Vector3.right;
 		}
 		postQ = Quaternion.FromToRotation(Vector3.right, dir);
 		preQ  = bone.localRotation * postQ;
