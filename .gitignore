@@ -1,5 +1,13 @@
-Test*
-~*
-*~
-*2
-*2.meta
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# Local recordings / exports (keep test captures out of the repo)
+*.mp4
+*.mkv
+*.unitypackage
