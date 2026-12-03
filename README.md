@@ -1,5 +1,8 @@
 # ShaderMotion (fork: full-avatar recording)
 
+> [!WARNING]
+> **Work in progress / experimental.** The fork's additions are being actively developed and are **not yet tested in VRChat**. Things may be broken or change without notice, and recording formats may change between versions. For the stable original, use [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion), or tag [`upstream-base`](../../tree/upstream-base) here.
+
 > **Fork note:** this is a work-in-progress fork of [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion) (via the [CuteWaterBeary mirror](https://github.com/CuteWaterBeary/ShaderMotion)), with upstream's unreleased Unity 2022 changes merged in.
 > Goal: record **physbone transforms and per-blendshape weights** in addition to humanoid bones, so a VRChat recording can be brought into Blender without re-animating.
 > Everything below the fork sections is the original upstream documentation. MIT licensed. See `LICENSE.txt`.
