@@ -123,9 +123,15 @@ public class MeshRecorder {
 		}
 		return go;
 	}
+	// <avatar folder>/auto/<Avatar>[_<GameObject>]<name>.asset. The GameObject name is included when it differs
+	// from the Avatar asset's, because two avatars built on the same base (same Avatar asset) can record different
+	// bones and blendshapes, and would otherwise overwrite each other's recorder meshes and manifests.
 	public static string CreatePath(Animator animator, string name) {
+		var avatarName = Regex.Replace(animator.avatar.name, @"Avatar$", "", RegexOptions.None);
+		var instance = Regex.Replace(animator.name, @"[^\w\-. ]", "_").Trim();
+		var prefix = instance == avatarName || instance == "" ? avatarName : $"{avatarName}_{instance}";
 		var path = Path.Combine(Path.GetDirectoryName(AssetDatabase.GetAssetPath(animator.avatar)), "auto",
-			$"{Regex.Replace(animator.avatar.name, @"Avatar$", "", RegexOptions.None)}{name}.asset");
+			$"{prefix}{name}.asset");
 		return path.StartsWith("Assets") ? path : Path.Combine("Assets", path);
 	}
 

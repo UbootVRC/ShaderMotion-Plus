@@ -46,7 +46,7 @@ public class BlendShapeSettings : MonoBehaviour
 	// shape name presets, matched against the mesh's blendshape names
 	public static readonly (string label, System.Func<string, bool> match)[] presets = {
 		("Face tracking (Unified Expressions / ARKit / SRanipal)", IsFaceTrackingShape),
-		("Visemes and blink", name => Regex.IsMatch(name, @"^(vrc\.)?(v_|blink)", RegexOptions.IgnoreCase)),
+		("Visemes and blink", IsVisemeOrBlinkShape),
 		("All shapes", name => true),
 	};
 
@@ -101,6 +101,15 @@ public class BlendShapeSettings : MonoBehaviour
 	};
 	static readonly string[] faceTrackingPrefixes = {"", "ft", "ue", "v2", "vrcft", "arkit", "sranipal", "unified"};
 	static HashSet<string> faceTrackingSet;
+
+	// VRChat's 15 visemes, bare ("AA", "Sil") or prefixed ("vrc.v_aa", "v_ch", "Viseme_OU"), and blink shapes.
+	// The editor also adds whatever the avatar descriptor uses for lip sync and eyelids.
+	static readonly HashSet<string> visemeNames = new HashSet<string>{
+		"sil", "pp", "ff", "th", "dd", "kk", "ch", "ss", "nn", "rr", "aa", "e", "ee", "ih", "i", "oh", "o", "ou", "u"};
+	public static bool IsVisemeOrBlinkShape(string name) {
+		var n = Regex.Replace(Normalize(name), @"^(vrcv|vrc|viseme|vis|v)(?=.)", "");
+		return visemeNames.Contains(Normalize(name)) || visemeNames.Contains(n) || n.StartsWith("blink");
+	}
 
 	static string Normalize(string name) {
 		name = name.Substring(name.LastIndexOf('/') + 1);

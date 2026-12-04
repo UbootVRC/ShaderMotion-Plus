@@ -120,10 +120,11 @@ def _deformed_meshes(arm_obj):
 
 def apply_shapes(arm_obj, manifest, values, frame_start=1, action_name="ShaderMotion"):
     """Key the recorded blendshapes onto the shape keys of meshes deformed by arm_obj.
-    Returns (number of shape keys animated, names not found)."""
+    Returns (number of shape keys animated, names not found, whether the video's shape data is all zero)."""
     if not manifest.shapes:
-        return 0, []
+        return 0, [], False
     weights = manifest.decode_shapes(values)
+    empty = bool(np.abs(weights).max() < 0.005)
     meshes = _deformed_meshes(arm_obj)
     frames = frame_start + np.arange(len(values), dtype=np.float32)
     by_mesh, missing = {}, []
@@ -151,7 +152,20 @@ def apply_shapes(arm_obj, manifest, values, frame_start=1, action_name="ShaderMo
             kb.slider_min = min(kb.slider_min, float(np.floor(w.min() * 10) / 10))
             _write_curves(fcurves, f'key_blocks["{bpy.utils.escape_identifier(name)}"].value',
                           frames, w[:, None], "Shapes")
-    return sum(len(v) for v in by_mesh.values()), missing
+    return sum(len(v) for v in by_mesh.values()), missing, empty
+
+
+def pick_manifest(manifest, values):
+    """If the video's header names another slot layout, look for that layout's manifest next to this one
+    (Unity keeps a .layout-XXX copy per layout). Returns (manifest to use, message or "")."""
+    fp = manifest.video_fingerprint(values)
+    if fp is None or fp == manifest.fingerprint or not manifest.path:
+        return manifest, ""
+    import os
+    other = solve.find_manifest(os.path.dirname(os.path.abspath(manifest.path)), fp, manifest.avatar)
+    if other is None:
+        return manifest, ""
+    return solve.Manifest.load(other), f"Using {os.path.basename(other)}, which matches the video's slot layout."
 
 
 def apply_motion(arm_obj, manifest, values, frame_start=1, action_name="ShaderMotion", report=print):
@@ -200,7 +214,11 @@ def apply_motion(arm_obj, manifest, values, frame_start=1, action_name="ShaderMo
             _write_curves(fcurves, base + ".location", frames, loc, name)
     action["shadermotion_avatar_scale"] = float(np.median(scale))
 
-    shape_count, shape_missing = apply_shapes(arm_obj, manifest, values, frame_start, action_name)
+    shape_count, shape_missing, shape_empty = apply_shapes(arm_obj, manifest, values, frame_start, action_name)
+    if shape_empty:
+        report({'WARNING'}, "The video has no blendshape data (all weights are 0): the face mesh's hidden probes"
+               " weren't drawn. Check the uploaded avatar still had the generated \"...Shapes\" mesh on the face"
+               " (avatar optimizers can strip it).")
 
     recorded = {b["transform"] for b in manifest.bones}
     missing = [manifest.names[x] for x in sorted(recorded - set(matched))]
@@ -288,6 +306,12 @@ if bpy is not None:
             try:
                 frames = video.iter_frames(ffmpeg, self.filepath, fps, self.start_time, self.duration)
                 values = decode_frames(manifest, frames, self.layer, progress=wm.progress_update)
+                picked, note = pick_manifest(manifest, values)
+                if picked is not manifest:  # other slots: decode again with the matching manifest
+                    self.report({'INFO'}, note)
+                    manifest = picked
+                    frames = video.iter_frames(ffmpeg, self.filepath, fps, self.start_time, self.duration)
+                    values = decode_frames(manifest, frames, self.layer, progress=wm.progress_update)
                 name = bpy.path.display_name_from_filepath(self.filepath)
                 apply_motion(context.active_object, manifest, values, self.frame_start, name, self.report)
             except Exception as e:

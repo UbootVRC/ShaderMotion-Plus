@@ -282,4 +282,23 @@ ok, why = manifest.check_header(old_video)
 check(not ok and "older recorder" in why, "video without header is detected")
 v1 = solve.Manifest(dict(manifest_data, version=1, shapes=None, fingerprint=None))
 check(v1.check_header(old_video)[0] and not v1.shapes, "version 1 manifests still load and skip the check")
+print("manifest pick")
+import json, os, tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as d:
+    stale = dict(manifest_data, fingerprint=FP ^ 0x010)  # rebuilt after recording
+    with open(os.path.join(d, "AvatarRecorder.shadermotion.json"), "w") as f:
+        json.dump(stale, f)
+    with open(os.path.join(d, f"AvatarRecorder.layout-{FP:03X}.shadermotion.json"), "w") as f:
+        json.dump(manifest_data, f)
+    loaded = solve.Manifest.load(os.path.join(d, "AvatarRecorder.shadermotion.json"))
+    ok, why = loaded.check_header(values)
+    check(not ok and f"{FP:03X}" in why, f"mismatch message names the video's layout: {why[:70]}...")
+    picked, note = smi.pick_manifest(loaded, values)
+    check(picked.fingerprint == FP and "layout" in note, "matching .layout-XXX manifest picked automatically")
+    check(smi.pick_manifest(picked, values)[0] is picked, "matching manifest kept as is")
+
+print("empty blendshape data")
+count, _, empty = smi.apply_shapes(arm_obj, manifest, old_video, 1, "empty")
+check(empty, "all-zero blendshape data is flagged")
+check(not smi.apply_shapes(arm_obj, manifest, values, 1, "again")[2], "real blendshape data is not flagged")
 print("ALL TESTS PASSED")

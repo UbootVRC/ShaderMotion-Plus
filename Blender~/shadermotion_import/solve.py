@@ -127,6 +127,23 @@ def make_continuous(q):
 HEADER_MARKER = 0.75
 
 
+def find_manifest(folder, fingerprint, avatar=None):
+    """Path of a .shadermotion.json in folder whose layout fingerprint matches, preferring the same avatar."""
+    import os
+    hits = []
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".shadermotion.json"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if data.get("format") == "shadermotion-manifest" and data.get("fingerprint") == fingerprint:
+            hits.append((data.get("avatar") != avatar, ".layout-" not in name, os.path.join(folder, name)))
+    return min(hits)[2] if hits else None
+
+
 class Manifest:
     def __init__(self, data):
         if data.get("format") != "shadermotion-manifest":
@@ -134,6 +151,7 @@ class Manifest:
         if data.get("version", 0) > 2:
             raise ValueError(f"Manifest version {data['version']} is newer than this add-on understands")
         self.avatar = data.get("avatar", "")
+        self.path = None
         self.human_scale = float(data["humanScale"])
         self.position_scale = float(data.get("positionScale", 2))
         tr = data["transforms"]
@@ -170,7 +188,9 @@ class Manifest:
     @classmethod
     def load(cls, path):
         with open(path, encoding="utf-8-sig") as f:
-            return cls(json.load(f))
+            m = cls(json.load(f))
+        m.path = path
+        return m
 
     def chain(self, local):
         """Local rotations (F, T, 4) -> rotations relative to the avatar root (F, T, 4)."""
@@ -182,18 +202,27 @@ class Manifest:
     def column(self, values, slot):
         return np.asarray(values)[:, self._col[int(slot)]]
 
+    def video_fingerprint(self, values):
+        """The layout fingerprint stored in the video's header, or None if it has no header."""
+        if self.fingerprint is None:
+            return None
+        h = np.median(np.stack([self.column(values, self.header_slot + i) for i in range(4)], -1), axis=0)
+        if abs(h[0] - HEADER_MARKER) > 0.1:
+            return None
+        return sum(int(np.clip(np.floor(v * 16), 0, 15)) << (4 * i) for i, v in enumerate(h[1:]))
+
     def check_header(self, values):
         """Compare the video's header with this manifest. Returns (ok, message)."""
         if self.fingerprint is None:
             return True, ""
-        h = np.median(np.stack([self.column(values, self.header_slot + i) for i in range(4)], -1), axis=0)
-        if abs(h[0] - HEADER_MARKER) > 0.1:
+        fp = self.video_fingerprint(values)
+        if fp is None:
             return False, ("The video has no ShaderMotion-Plus header: it was recorded with an older recorder"
                            " (or the wrong layer), so blendshapes and physbones may not line up with this manifest.")
-        fp = sum(int(np.clip(np.floor(v * 16), 0, 15)) << (4 * i) for i, v in enumerate(h[1:]))
         if fp != self.fingerprint:
-            return False, ("The video's slot layout doesn't match this manifest (bones or blendshape lists changed"
-                           " since recording?). Use the manifest from when it was recorded.")
+            return False, (f"The video was recorded with slot layout {fp:03X}, but this manifest is layout"
+                           f" {self.fingerprint:03X} (the recorder was rebuilt with other bones or blendshapes since,"
+                           f" or it's another avatar's manifest). Pick the file ending in .layout-{fp:03X}.shadermotion.json.")
         return True, ""
 
     def decode_shapes(self, values):

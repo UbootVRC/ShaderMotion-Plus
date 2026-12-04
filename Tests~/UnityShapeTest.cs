@@ -108,6 +108,13 @@ public static class ShapeTest {
 		foreach(var n in ft) Check(BlendShapeSettings.IsFaceTrackingShape(n), $"face tracking: {n}");
 		foreach(var n in notFt) Check(!BlendShapeSettings.IsFaceTrackingShape(n), $"not face tracking: {n}");
 
+		// visemes preset: VRChat viseme names bare or prefixed, and blinks
+		var vis = new[]{"AA", "CH", "DD", "IH", "EE", "FF", "KK", "NN", "OH", "OU", "PP", "RR", "SS", "Sil", "TH",
+			"vrc.v_aa", "v_ch", "Viseme_OU", "vrc.v_e", "vrc.blink_left", "Blink", "Blink_R"};
+		var notVis = new[]{"Eye Slit", "Jaw +", "Vein", "visible", "Cheek Fluff +", "Nose +"};
+		foreach(var n in vis) Check(BlendShapeSettings.IsVisemeOrBlinkShape(n), $"viseme/blink: {n}");
+		foreach(var n in notVis) Check(!BlendShapeSettings.IsVisemeOrBlinkShape(n), $"not viseme: {n}");
+
 		// header values round trip
 		var hv = MotionLayout.HeaderValues(0xA5C);
 		Check(hv[0] == (141, 0.75f), "header marker");

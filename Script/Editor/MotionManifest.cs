@@ -124,8 +124,14 @@ public static class MotionManifest {
 			Debug.LogWarning("[ShaderMotion] Exporting the manifest in play mode: the rest pose may be wrong."
 				+ " Export it in edit mode with the avatar unposed.", animator);
 		System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path));
-		System.IO.File.WriteAllText(path, JsonUtility.ToJson(manifest, true));
+		var json = JsonUtility.ToJson(manifest, true);
+		System.IO.File.WriteAllText(path, json);
 		AssetDatabase.ImportAsset(path);
+		// keep one copy per slot layout, so recordings made before a rebuild still have their manifest.
+		// The Blender add-on picks the copy whose fingerprint matches the video by itself.
+		var archive = path.Replace(".shadermotion.json", $".layout-{manifest.fingerprint:X3}.shadermotion.json");
+		System.IO.File.WriteAllText(archive, json);
+		AssetDatabase.ImportAsset(archive);
 		Debug.Log($"[ShaderMotion] Wrote motion manifest ({manifest.bones.Length} bones,"
 			+ $" {manifest.shapes.Count(s => s.slot >= 0)} blendshapes) to {path}",
 			AssetDatabase.LoadAssetAtPath<Object>(path));

@@ -125,6 +125,8 @@ def encode_snorm(value, hi=False):
 def render_frame(values, layer=0, px=4):
     """Synthesize a captured frame (uint8, 45*px x 80*px) from {slot: value} or {slot: (value, hi)}."""
     squares = np.zeros((GRID_H, GRID_W, 3))
+    zero = encode_snorm(0.0, False)  # the recorder's background quad writes 0 over the whole layer
+    squares[:, 0::2], squares[:, 1::2] = zero[0], zero[1]
     for slot, v in values.items():
         v, hi = v if isinstance(v, tuple) else (v, False)
         (row,), (a,), (b,) = slot_squares([slot], layer)
