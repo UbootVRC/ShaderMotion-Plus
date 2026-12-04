@@ -26,21 +26,37 @@ public class BlendShapeSettingsEditor : Editor {
 		if(!source)
 			source = animator.GetComponentsInChildren<SkinnedMeshRenderer>(true)
 				.Where(r => r.sharedMesh && !r.name.EndsWith("Recorder"))
-				.OrderByDescending(r => settings.SourceMesh(r)?.blendShapeCount ?? 0).FirstOrDefault();
+				.OrderByDescending(r => FaceTrackingCount(settings.SourceMesh(r)))
+				.ThenByDescending(r => settings.SourceMesh(r)?.blendShapeCount ?? 0).FirstOrDefault();
 		source = (SkinnedMeshRenderer)EditorGUILayout.ObjectField("Mesh", source, typeof(SkinnedMeshRenderer), true);
 		using(new EditorGUI.DisabledScope(!source || !source.transform.IsChildOf(animator.transform)))
-			foreach(var (label, pattern) in BlendShapeSettings.presets)
+			foreach(var (label, match) in BlendShapeSettings.presets)
 				if(GUILayout.Button($"Add {label}")) {
 					var mesh = settings.SourceMesh(source);
-					Append(settings, source, Enumerable.Range(0, mesh?.blendShapeCount ?? 0)
-						.Select(i => mesh.GetBlendShapeName(i)).Where(n => pattern.IsMatch(n)));
+					var names = Enumerable.Range(0, mesh?.blendShapeCount ?? 0)
+						.Select(i => mesh.GetBlendShapeName(i)).Where(match).ToArray();
+					if(names.Length == 0)
+						EditorUtility.DisplayDialog("ShaderMotion", $"No blendshapes on {source.name} match \"{label}\"."
+							+ " If the face tracking shapes are on another mesh, pick it in the Mesh field.", "OK");
+					else
+						Append(settings, source, names);
 				}
+		using(new EditorGUI.DisabledScope((settings.shapes?.Length ?? 0) == 0))
+			if(GUILayout.Button("Clear list")) {
+				Undo.RecordObject(settings, "Clear blendshapes");
+				settings.shapes = new BlendShapeSettings.Shape[0];
+				EditorUtility.SetDirty(settings);
+			}
 
 		using(new EditorGUI.DisabledScope((settings.originals?.Length ?? 0) == 0))
 			if(GUILayout.Button(new GUIContent("Restore original meshes",
 					"Put back the meshes and materials the recorder replaced (e.g. to upload without recording)")))
 				ShapeRecorder.Restore(settings);
 		DrawDefaultInspector();
+	}
+	static int FaceTrackingCount(Mesh mesh) {
+		return mesh ? Enumerable.Range(0, mesh.blendShapeCount)
+			.Count(i => BlendShapeSettings.IsFaceTrackingShape(mesh.GetBlendShapeName(i))) : 0;
 	}
 	static void Append(BlendShapeSettings settings, SkinnedMeshRenderer smr, IEnumerable<string> names) {
 		var existing = new HashSet<(SkinnedMeshRenderer, string)>(

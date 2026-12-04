@@ -100,6 +100,14 @@ public static class ShapeTest {
 		ShapeRecorder.Restore(settings);
 		Check(smr.sharedMesh == src && smr.bones.Length == 1 && settings.originals.Length == 0, "restore");
 
+		// face tracking preset: exact names only, not avatar-base sliders that happen to start with "Eye"/"Jaw"
+		var ft = new[]{"JawOpen", "jawOpen", "Jaw_Open", "FT/JawOpen", "mouthSmile_L", "EyeClosedLeft", "v2/MouthSmileLeft",
+			"ue_TongueOut", "Mouth_Smile_Left", "Eye_Left_Blink", "eyeBlinkRight", "LipSuckUpperLeft"};
+		var notFt = new[]{"Eye Slit", "Cheek Fluff +", "Nose +", "Brow +", "Jaw +", "Jaw Width +", "Eye Socket +",
+			"Eye Socket -", "vrc.v_aa", "Blink", "Body Thick", "MouthSmileFluff"};
+		foreach(var n in ft) Check(BlendShapeSettings.IsFaceTrackingShape(n), $"face tracking: {n}");
+		foreach(var n in notFt) Check(!BlendShapeSettings.IsFaceTrackingShape(n), $"not face tracking: {n}");
+
 		// header values round trip
 		var hv = MotionLayout.HeaderValues(0xA5C);
 		Check(hv[0] == (141, 0.75f), "header marker");

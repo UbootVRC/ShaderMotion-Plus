@@ -19,7 +19,7 @@
 
 ### Recording blendshapes (facial expressions, visemes, face tracking)
 
-1. Add a `BlendShapeSettings` component to the avatar root. Pick the face mesh (the one with the most blendshapes is preselected) and click a preset: **Face tracking** (Unified Expressions / ARKit / SRanipal names like `jawOpen`, `eyeBlinkLeft`, `mouthSmileLeft`…), **Visemes and blink**, or **All shapes**. Presets only append, so you can combine them or add more meshes.
+1. Add a `BlendShapeSettings` component to the avatar root. Pick the face mesh (the one with the most blendshapes is preselected) and click a preset: **Face tracking** (Unified Expressions / ARKit / SRanipal names like `jawOpen`, `eyeBlinkLeft`, `mouthSmileLeft`…), **Visemes and blink**, or **All shapes**. The face tracking preset only takes exact tracking names, so avatar-base sliders like "Eye Slit" or "Jaw +" are left out. Presets only append, so you can combine them or add more meshes; **Clear list** starts over.
 2. **Build the recorder** as above. For every listed mesh it swaps in a copy (`auto/<Avatar><Mesh>Shapes.mesh`) that looks and animates exactly like the original but carries a few hidden "probe" vertices, plus the recorder material. Whatever moves the face (visemes, OSC face tracking, gesture expressions, toggles) ends up in the video with no extra animator setup. Upload the avatar with the swapped meshes in place. **Restore original meshes** on the component puts the originals back.
 3. In Blender the importer keys the matching **shape keys** (by name, on meshes the armature deforms, preferring the mesh named like the Unity renderer). Weights from 0 to 200% are kept.
 
