@@ -1,7 +1,9 @@
 # ShaderMotion (fork: full-avatar recording)
 
+**New here? Follow the [install guide](INSTALL.md).** It covers setup, uploading, recording and importing into Blender, plus how to do a clean reinstall.
+
 > [!WARNING]
-> **Work in progress / experimental.** The fork's additions are being actively developed and are **not yet tested in VRChat**. Things may be broken or change without notice, and recording formats may change between versions. For the stable original, use [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion), or tag [`upstream-base`](../../tree/upstream-base) here.
+> **Work in progress / experimental.** The fork's additions are being actively developed and have only been tested in VRChat on a few avatars. Things may be broken or change without notice, and recording formats may change between versions. For the stable original, use [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion), or tag [`upstream-base`](../../tree/upstream-base) here.
 
 > **Fork note:** this is a work-in-progress fork of [lox9973/ShaderMotion](https://gitlab.com/lox9973/ShaderMotion) (via the [CuteWaterBeary mirror](https://github.com/CuteWaterBeary/ShaderMotion)), with upstream's unreleased Unity 2022 changes merged in.
 > Goal: record **physbone transforms and per-blendshape weights** in addition to humanoid bones, so a VRChat recording can be brought into Blender without re-animating.
@@ -9,7 +11,7 @@
 
 ## Fork: recording physbones and other extra bones
 
-*Status: physbone recording has been tested working in VRChat by one tester. The Blender importer and blendshape recording pass automated tests (Blender, and Unity for the mesh generation) but haven't been tried on a real recording yet.*
+*Status: body, physbone and blendshape recording have worked in VRChat, and a recording has been imported into Blender with both. Known problem: on one avatar that uses VRCFury, the blendshape data was missing from the video. The cause isn't known yet; see [Troubleshooting](INSTALL.md#troubleshooting).*
 
 1. **Pick the bones.** Add a `GenericBoneSettings` component to the avatar root (next to the Animator). Click **Add PhysBone chains** to append every transform a VRC PhysBone moves, and/or select other bones in the Hierarchy (e.g. ones moved by animations) and click **Add selected**.
 2. **Build the recorder** as usual (`CreateMeshRecorder` / *Setup Motion Recorder*). It now also encodes those bones: 3 slots each, from slot 145 up, room for ~500 bones. It also writes `<Avatar>Recorder.shadermotion.json` (the **manifest**) next to the recorder asset, in the `auto` folder. If you built the recorder before this existed, use *Animator ⋮ → ExportMotionManifest* instead of rebuilding.
@@ -27,7 +29,7 @@ Each blendshape takes 1 slot. Slots are counted down from slot 1664 and share sp
 
 ### Importing straight into Blender (no Unity baking)
 
-The `Blender~` folder holds a Blender add-on (2.93 to 4.5+) that decodes the video directly onto your avatar's armature and meshes: humanoid bones, physbones, hips movement and blendshapes (as shape-key animation). Unity ignores this folder because of the `~` in its name.
+The `Blender~` folder holds a Blender add-on (tested on 2.93, 4.3, 4.5 and 5.3) that decodes the video directly onto your avatar's armature and meshes: humanoid bones, physbones, hips movement and blendshapes (as shape-key animation). Unity ignores this folder because of the `~` in its name.
 
 1. **Install ffmpeg** once, e.g. `winget install Gyan.FFmpeg`. Or download it and set its path in the add-on's preferences.
 2. **Install the add-on:** zip the `Blender~/shadermotion_import` folder, then in Blender go to *Edit → Preferences → Add-ons → Install from Disk* (on 4.2+ it's in the ⌄ menu at the top right) and enable *ShaderMotion Import*.
