@@ -153,6 +153,9 @@ Tested on Blender 2.93, 4.3, 4.5 and 5.3.
 3. If you use Avatar Optimizer or d4rkAvatarOptimizer, take it off for a test upload. They rebuild meshes and can remove the face data.
 4. Still missing? Upload once with the suit and once without it, changing nothing else but redoing step 2 each time. Whether only the suit version breaks is really useful to know.
 
+**The squares are always on, or P1 to P4 do nothing**
+- **Setup Animator** didn't finish, so the menu isn't connected to anything. If you saw the error `TargetException: Non-static method requires a target`, download the newest version, replace the `ShaderMotion` folder in `Assets`, click **Setup Motion Recorder** and then **Setup Animator** again, and check that the Console shows no new red errors before uploading.
+
 **No squares at all**
 - Check that **Record** is on.
 - Check that the avatar in Unity has both `Recorder` and `SMVRCA`. If not, redo **Setup Motion Recorder** and **Setup Animator**.

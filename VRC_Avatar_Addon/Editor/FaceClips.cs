@@ -81,7 +81,7 @@ static class FaceClips {
 		}
 		var replace = SourceClips().ToDictionary(kv => kv.Value, kv => clips[kv.Key]);
 		int count = 0;
-		foreach(var layer in controller.layers)
+		foreach(var layer in controller.layers.Where(l => l.stateMachine)) // synced layers have none
 			foreach(var state in States(layer.stateMachine))
 				if(state.motion is AnimationClip clip && replace.TryGetValue(clip, out var own)) {
 					state.motion = own;

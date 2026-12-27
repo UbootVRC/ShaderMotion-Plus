@@ -16,6 +16,17 @@ class AnimatorControllerUtil {
 				dstController.AddLayer(srcLayers[srcIndex].name);
 				dstLayers = dstController.layers;
 			}
+			if(!dstLayers[dstIndex].stateMachine) { // damaged or synced layer: give it an empty state machine to fill
+				Debug.LogWarning($"[ShaderMotion] Repaired the empty layer {dstLayers[dstIndex].name} in {dstController.name}.",
+					dstController);
+				var machine = new AnimatorStateMachine{name=dstLayers[dstIndex].name, hideFlags=HideFlags.HideInHierarchy};
+				if(AssetDatabase.Contains(dstController))
+					AssetDatabase.AddObjectToAsset(machine, dstController);
+				dstLayers[dstIndex].syncedLayerIndex = -1;
+				dstLayers[dstIndex].stateMachine = machine;
+				dstController.layers = dstLayers;
+				dstLayers = dstController.layers;
+			}
 			CopyLayer(srcLayers[srcIndex], srcController, srcIndex, dstLayers[dstIndex], dstController, dstIndex);
 			dstController.layers = dstLayers;
 		}

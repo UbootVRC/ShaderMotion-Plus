@@ -24,8 +24,14 @@ class VRCASetup : EditorWindow {
 			if(GUILayout.Button("Setup Motion Player"))
 				CreatePlayer(animator);
 			if(GUILayout.Button("Setup Animator")) {
-				SetupPrefab(animator);
-				SetupDescriptor(animator);
+				try {
+					SetupPrefab(animator);
+					SetupDescriptor(animator);
+				} catch(System.Exception) {
+					EditorUtility.DisplayDialog("ShaderMotion", "Setup Animator stopped because of an error, so Record and P1-P4"
+						+ " won't work on this avatar yet. Don't upload it. The Console shows the error.", "OK");
+					throw;
+				}
 			}
 		}
 	}

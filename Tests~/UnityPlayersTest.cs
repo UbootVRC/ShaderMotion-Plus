@@ -96,11 +96,22 @@ public class PlayersTest {
 			VRCASetup.CreateRecorder(animator);
 			VRCASetup.SetupPrefab(animator);
 			VRCASetup.SetupDescriptor(animator);
+			if(ownFX && i == 0) { // damage it like an avatar seen in the wild: a layer lost its contents. Setup must repair it
+				var broken = (AnimatorController)d.baseAnimationLayers[0].animatorController;
+				var layers = broken.layers;
+				var lost = layers.First(l => l.name == "SMVRCA_Layer");
+				Object.DestroyImmediate(lost.stateMachine, true);
+				lost.stateMachine = null;
+				// and a synced layer of the avatar's own, which never has a state machine
+				broken.layers = layers.Append(new AnimatorControllerLayer{name="MySynced", syncedLayerIndex=0}).ToArray();
+			}
 		}
 		var controller = (AnimatorController)d.baseAnimationLayers[0].animatorController;
 		Check(controller != Resources.Load<AnimatorController>("SMVRCAFX"), $"{name}: has its own FX controller ({controller.name})");
 		Check(controller.layers.Count(l => l.name == "SMVRCA_Layer") == 1, $"{name}: setup twice doesn't duplicate layers");
-		Check(!ownFX || controller.parameters.Any(p => p.name == "Mine"), $"{name}: own FX kept");
+		Check(!ownFX || controller.parameters.Any(p => p.name == "Mine") && controller.layers.Any(l => l.name == "MySynced"
+			&& l.syncedLayerIndex == 0), $"{name}: own FX kept");
+		Check(controller.layers.First(l => l.name == "SMVRCA_Layer").stateMachine?.states.Length == 4, $"{name}: P1-P4 layer is complete");
 		animator.runtimeAnimatorController = controller;
 		foreach(var x in root.GetComponentsInChildren<Transform>(true))
 			x.gameObject.layer = 9; // like other people's avatars in VRChat
