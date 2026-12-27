@@ -19,8 +19,9 @@ public class BlendShapeSettingsEditor : Editor {
 		var count = settings.shapes?.Length ?? 0;
 		EditorGUILayout.HelpBox(
 			$"{count} blendshapes ({count} video slots, ~{MotionLayout.SlotsFree(animator)} free).\n" +
+			$"{MotionLayout.DescribeSize(animator)}\n" +
 			"Building the recorder swaps these renderers' meshes for copies with hidden probe vertices, so the face " +
-			"animates exactly as before. Only append to this list after recording, or older recordings decode wrongly.",
+			"animates exactly as before. After changing a list, click Setup Motion Recorder and Setup Animator, then upload again.",
 			MessageType.Info);
 		DrawStatus(settings, animator);
 

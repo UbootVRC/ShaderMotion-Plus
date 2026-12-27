@@ -127,6 +127,37 @@ def make_continuous(q):
 HEADER_MARKER = 0.75
 
 
+HEADER_SLOTS = np.arange(139, 145)  # width (2 slots), marker, fingerprint (3 slots)
+
+
+def read_header(values):
+    """Look for a player's header. values: (F, 6) decoded HEADER_SLOTS of one layer.
+    Returns dict(fingerprint, width or None, frames) or None if no player records there. Frames without a header
+    are ignored, so a player may switch Record on later than the others."""
+    v = np.asarray(values, dtype=np.float64)
+    if len(v) == 0:
+        return None
+    off = np.abs(v * 16 - np.floor(v * 16) - 0.5) / 16  # distance from the middle of a 4-bit step
+    nib = np.clip(np.floor(v * 16), 0, 15).astype(int)
+    ok = (np.abs(v[:, 2] - HEADER_MARKER) < 0.03) & (off[:, 3:] < 0.02).all(1)
+    if ok.sum() < max(1, 0.02 * len(v)):
+        return None
+    fps = (nib[:, 3:] << np.array([0, 4, 8])).sum(1)
+    fp = int(np.bincount(fps[ok]).argmax())
+    same = ok & (fps == fp)
+    if same.sum() < 0.5 * ok.sum():  # flickering values: scenery, not a header
+        return None
+    # recordings from before the width was stored have scenery in those slots
+    sized = same & (off[:, :2] < 0.02).all(1)
+    width = None
+    if sized.sum() > 0.5 * same.sum():
+        widths = nib[sized, 0] + 16 * nib[sized, 1]
+        w = int(np.bincount(widths).argmax())
+        if 4 <= w <= 37 and (widths == w).mean() > 0.9:
+            width = w
+    return dict(fingerprint=fp, width=width, frames=int(same.sum()))
+
+
 def find_manifest(folder, fingerprint, avatar=None):
     """Path of a .shadermotion.json in folder whose layout fingerprint matches, preferring the same avatar."""
     import os
@@ -206,9 +237,11 @@ class Manifest:
         """The layout fingerprint stored in the video's header, or None if it has no header."""
         if self.fingerprint is None:
             return None
-        h = np.median(np.stack([self.column(values, self.header_slot + i) for i in range(4)], -1), axis=0)
-        if abs(h[0] - HEADER_MARKER) > 0.1:
+        h = np.stack([self.column(values, self.header_slot + i) for i in range(4)], -1)
+        on = np.abs(h[:, 0] - HEADER_MARKER) <= 0.1  # frames where Record was on
+        if on.mean() < 0.02 or not on.any():
             return None
+        h = np.median(h[on], axis=0)
         return sum(int(np.clip(np.floor(v * 16), 0, 15)) << (4 * i) for i, v in enumerate(h[1:]))
 
     def check_header(self, values):

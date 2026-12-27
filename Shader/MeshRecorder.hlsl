@@ -4,6 +4,10 @@
 
 float _AutoHide;
 float _Layer;
+// blendshape probes live on the face renderer, so they get their own animated properties: other materials on that
+// renderer may already have a _Layer. Both are 0 unless the avatar's animator drives them.
+float _SMShapeLayer;
+float _SMShapeHide;
 static const float _PositionScale = 2;
 
 struct VertInputTile {
@@ -52,8 +56,8 @@ float4 EncodeTransform(VertInputTile i, inout FragInputTile o) {
 	EncodeVideoSnorm(o.color, data, i.axis >= 3 && i.axis < 6);
 
 	// pos
-	uint layer = _Layer;
-	rect.xz += layer/2 * layerRect.z;
+	uint layer = _Layer + _SMShapeLayer;
+	rect.xz += layerOffset(layer);
 	if(layer & 1)
 		rect.xz = 1-rect.xz;
 
@@ -75,6 +79,8 @@ float4 EncodeTransform(VertInputTile i, inout FragInputTile o) {
 			return 0; // hide in mirror (near plane normal != Z axis)
 		if(_AutoHide && _ProjectionParams.z != 0)
 			return 0;
+		if(_SMShapeHide)
+			return 0; // Record is off
 	#endif
 	return rect;
 }

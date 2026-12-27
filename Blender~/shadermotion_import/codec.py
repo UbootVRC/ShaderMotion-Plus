@@ -12,7 +12,8 @@ TILE_POW = RADIX ** (TILE_LEN * 3)  # 729
 HALF = (TILE_POW - 1) // 2  # 364
 GRID_W, GRID_H = 80, 45  # squares
 TILES_X = GRID_W // TILE_LEN  # 40 tile columns
-LAYER_COLS = 3  # tile columns per layer stripe
+LAYER_COLS = 3  # tile columns per original layer stripe (layers 0-11)
+PLAYER_LAYERS = (0, 1, 38, 39)  # recorder layers of P1-P4, same as MotionLayout.PlayerLayers
 
 
 # ---- frame -> squares ----
@@ -30,10 +31,21 @@ def frame_squares(frame):
     return f[:, y0:y1, :, x0:x1].mean(axis=(1, 3)) / 255.0
 
 
+def layer_column(layer):
+    """First tile column of a layer, counted from its edge of the frame (even: left, odd: right, mirrored)."""
+    return layer // 2 * LAYER_COLS if layer < 12 else layer // 2 - 6
+
+
+def layer_columns(layer, width):
+    """The set of tile columns, from the left, that a section of this width covers."""
+    x = range(layer_column(layer), layer_column(layer) + width)
+    return {TILES_X - 1 - c for c in x} if layer & 1 else set(x)
+
+
 def slot_squares(slots, layer=0):
     """Grid coordinates of each slot's two squares: (rows, cols0, cols1) index arrays."""
     slots = np.asarray(slots)
-    x = slots // GRID_H + (layer // 2) * LAYER_COLS
+    x = slots // GRID_H + layer_column(layer)
     y = slots % GRID_H
     if layer & 1:  # odd layers are mirrored on the right edge, squares included
         x = TILES_X - 1 - x

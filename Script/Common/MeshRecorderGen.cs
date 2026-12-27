@@ -85,7 +85,7 @@ public class MeshRecorderGen {
 		if(fingerprint >= 0) { // header quads: constant values, baked into the second vertex's offset
 			const float s = 0.01f;
 			var origin = (Vector3)bindposes[boneMap[0]].inverse.GetColumn(3);
-			foreach(var (slot, value) in MotionLayout.HeaderValues(fingerprint)) {
+			foreach(var (slot, value) in MotionLayout.HeaderValues(fingerprint, layout.columns)) {
 				slotToVert[slot] = boneWeights.Count + 1;
 				uvs.Add(new Vector2(slot, 0));
 				matrices.Add(Matrix4x4.TRS(origin, Quaternion.identity, s * Vector3.one));

@@ -3,6 +3,8 @@ Properties {
 	[Header(Motion)]
 	[ToggleUI] _AutoHide ("AutoHide (only visible in camera with farClip=0)", Float) = 1
 	_Layer ("Layer (location of motion stripe)", Float) = 0
+	[HideInInspector] _SMShapeLayer ("Layer of blendshape probes (animated)", Float) = 0
+	[HideInInspector] _SMShapeHide ("Hide blendshape probes (animated)", Float) = 0
 }
 SubShader {
 	Tags { "Queue"="Overlay" "RenderType"="Overlay" "PreviewType"="Plane" }

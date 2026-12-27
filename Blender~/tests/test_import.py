@@ -29,7 +29,7 @@ def check(cond, msg):
 # ---------------- 1. codec ----------------
 print("codec")
 vals = {s: float(v) for s, v in zip(range(0, 600, 7), rng.uniform(-1, 1, 86))}
-for layer in (0, 1):
+for layer in (0, 1, 38, 39):
     sq = codec.frame_squares(codec.render_frame(vals, layer=layer))
     got = codec.read_slots(sq, list(vals), layer)
     err = np.abs(got - np.array(list(vals.values()))).max()
@@ -169,7 +169,7 @@ for mesh_name, keys in (("Body", ["jawOpen", "mouthSmileLeft", "other"]), ("Hat"
     ob.modifiers.new("Armature", 'ARMATURE').object = arm_obj
     ob.shape_key_add(name="Basis")
     for k in keys:
-        ob.shape_key_add(name=k)
+        ob.shape_key_add(name=k).value = 0  # Blender 5.3 starts new keys at 1
 true_weights = rng.uniform(0, 1.6, (4, 2))  # (frames, shapes)
 
 # poses: random local rotations on recorded bones, hips moved and turned
@@ -301,4 +301,110 @@ print("empty blendshape data")
 count, _, empty = smi.apply_shapes(arm_obj, manifest, old_video, 1, "empty")
 check(empty, "all-zero blendshape data is flagged")
 check(not smi.apply_shapes(arm_obj, manifest, values, 1, "again")[2], "real blendshape data is not flagged")
+print("several players")
+check([codec.layer_column(la) for la in (0, 1, 2, 3, 10, 38, 39)] == [0, 0, 3, 3, 15, 13, 13], "layer columns")
+for a, widths, clash in (("P1+P2", {0: 20, 1: 20}, False), ("P1+P2+P3", {0: 13, 1: 13, 38: 13}, False),
+                         ("all four", {0: 13, 1: 13, 38: 7, 39: 7}, False), ("wide P1+P2", {0: 21, 1: 20}, True),
+                         ("P3+P4", {38: 8, 39: 7}, True), ("wide P1+P3", {0: 14, 38: 4}, True)):
+    ps = {la: dict(fingerprint=1, width=w, frames=1) for la, w in widths.items()}
+    check(any(smi.overlap_message(la, ps) for la in ps) == clash, f"overlap check: {a}")
+
+
+def player_frames(layer, fp, width, seed):
+    """Random data for one player: ({slot: value} per frame, manifest-like slots)."""
+    r = np.random.default_rng(seed)
+    head = {141: 0.75, 139: ((width & 15) + .5) / 16, 140: ((width >> 4) + .5) / 16,
+            **{142 + i: ((fp >> (4 * i) & 15) + .5) / 16 for i in range(3)}}
+    return [{**{s: float(r.uniform(-1, 1)) for s in range(width * 45)}, **head} for _ in range(4)]
+
+
+def compose(players, start=None):
+    """One video with every player's section, on top of noisy scenery. start: {layer: first recorded frame}."""
+    out = []
+    for f in range(4):
+        img = rng.integers(0, 255, (180, 320, 3)).astype(np.uint8)
+        for la, (fp, width, data) in players.items():
+            if f >= (start or {}).get(la, 0):
+                part = codec.render_frame(data[f], la)
+                for c in codec.layer_columns(la, width):
+                    img[:, c * 8:c * 8 + 8] = part[:, c * 8:c * 8 + 8]
+        out.append(img)
+    return out
+
+
+class Slots:  # just enough of a manifest for decode_frames
+    def __init__(self, slots):
+        self.slots = np.array(slots)
+
+
+crowd = {la: (fp, w, player_frames(la, fp, w, la)) for la, fp, w in ((0, FP, 13), (1, 0x850, 13), (38, 0xABC, 7), (39, 0x00F, 7))}
+video_frames = compose(crowd)
+headers = {}
+smi.decode_frames(Slots([0]), video_frames, 0, headers=headers)
+players = smi.find_players(headers)
+check({la: (p["fingerprint"], p["width"]) for la, p in players.items()} == {la: v[:2] for la, v in crowd.items()},
+      "all four players found with their layout and width")
+for la, (fp, w, data) in crowd.items():
+    slots = range(w * 45)
+    got = smi.decode_frames(Slots(slots), video_frames, la)
+    err = max(abs(got[f][s] - data[f][s]) for f in range(4) for s in slots)
+    check(err < 2e-3, f"{smi.player_name(la)}: every square is their own, max error {err:.1e}")
+    check(smi.pick_player(solve.Manifest(dict(manifest_data, fingerprint=fp)), players) == (la, ""),
+          f"manifest finds {smi.player_name(la)}")
+try:
+    smi.pick_player(solve.Manifest(dict(manifest_data, fingerprint=0x777)), players)
+    check(False, "foreign manifest must be refused")
+except RuntimeError as e:
+    check("P2 (layout 850)" in str(e), "foreign manifest is refused and lists the players")
+twins = {0: players[0], 1: players[0]}
+la, note = smi.pick_player(manifest, twins)
+check(la == 0 and "P1 and P2" in note, "two people on the same avatar: asks to choose")
+noise = {}
+smi.decode_frames(Slots([0]), compose({}), 0, headers=noise)
+check(smi.find_players(noise) == {}, "no players seen in plain scenery")
+late = {}
+smi.decode_frames(Slots([0]), compose(crowd, {1: 2}), 0, headers=late)
+check(smi.find_players(late)[1]["fingerprint"] == 0x850 and smi.record_gap(late[1]) == (2, 2),
+      "a player who starts recording later is still found")
+old_header = {}
+smi.decode_frames(manifest, frames, 0, headers=old_header)
+check(smi.pick_player(manifest, smi.find_players(old_header)) == (0, ""), "recordings made before widths still import")
+check(smi.pick_player(manifest, {}) == (0, ""), "recordings without a header fall back to P1")
+print("import dialog")
+import addon_utils  # noqa: E402
+addon_utils.enable("shadermotion_import", default_set=True)
+from shadermotion_import import video  # noqa: E402
+both = []  # the known pose as P3, next to someone else as P1
+for f in range(F):
+    img = codec.render_frame(crowd[0][2][f], 0)
+    slots3 = {**dict(zip(manifest.slots.tolist(), values[f].tolist()))}
+    part = codec.render_frame({s: v for s, v in slots3.items() if s < 7 * 45}, 38)
+    for c in codec.layer_columns(38, 7):
+        img[:, c * 8:c * 8 + 8] = part[:, c * 8:c * 8 + 8]
+    both.append(img)
+video.find_ffmpeg = lambda preferred="": "ffmpeg"
+video.probe_duration = lambda ffmpeg, path: 1.0
+video.iter_frames = lambda *a, **k: iter(both)
+with tempfile.TemporaryDirectory() as d:
+    # crowd[0] uses the same layout number as this manifest, so give P1 another one
+    for f in range(F):
+        alt = codec.render_frame({**crowd[0][2][f], 142: 0.5 / 16}, 0)
+        for c in codec.layer_columns(0, 13):
+            both[f][:, c * 8:c * 8 + 8] = alt[:, c * 8:c * 8 + 8]
+    path = os.path.join(d, "Avatar.shadermotion.json")
+    with open(path, "w") as f:
+        json.dump(dict(manifest_data, shapes=[]), f)
+    bpy.context.view_layer.objects.active = arm_obj
+    arm_obj.animation_data_clear()
+    done = bpy.ops.import_anim.shadermotion(filepath=os.path.join(d, "clip.mp4"), manifest_path=path)
+    action = arm_obj.animation_data.action
+    check(done == {'FINISHED'} and action.name.startswith("clip P3"), f"automatic import picks P3 ({action.name})")
+    worst = 0
+    for f in range(F):
+        bpy.context.scene.frame_set(1 + f)
+        for n in names[1:]:
+            worst = max(worst, np.abs(np.array(arm_obj.pose.bones[n].head) - expected[f][n][0]).max())
+    check(worst < 5e-3, f"P3's pose arrives intact, max error {worst:.1e} m")
+    done = bpy.ops.import_anim.shadermotion(filepath=os.path.join(d, "clip.mp4"), manifest_path=path, player='38')
+    check(done == {'FINISHED'}, "choosing P3 by hand works too")
 print("ALL TESTS PASSED")

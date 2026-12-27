@@ -25,14 +25,13 @@ public class MotionDecoder {
 	}
 
 	const float PositionScale = 2;
-	const int layerSize = 3;
 	private NativeArray<float> tex = new NativeArray<float>();
 	private Vector3Int texSize;
 	private int layer;
 	private float SampleTile(int idx) {
 		int x = idx / tileCount.y;
 		int y = idx % tileCount.y;
-		x += layer/2 * layerSize;
+		x += MotionLayout.LayerColumn(layer);
 		if((layer & 1) != 0)
 			x = tileCount.x-1-x;
 

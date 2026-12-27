@@ -19,6 +19,7 @@ public class GenericBoneSettingsEditor : Editor {
 		var missing = settings.bones?.Count(b => !b) ?? 0;
 		EditorGUILayout.HelpBox(
 			$"{count} / {MotionLayout.MaxGenericBones} extra bones ({count*3} video slots).\n" +
+			$"{MotionLayout.DescribeSize(animator)}\n" +
 			"The video stores slot numbers, not names: record and decode with this same list. " +
 			"Only append to it after recording, or older recordings decode onto the wrong bones.",
 			count > MotionLayout.MaxGenericBones ? MessageType.Error : MessageType.Info);

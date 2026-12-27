@@ -37,6 +37,7 @@ class VRCASetup : EditorWindow {
 			animator);
 
 		recorder.updateWhenOffscreen = true;
+		FaceClips.Write(animator, false); // the face meshes may have changed since Setup Animator
 		return recorder;
 	}
 	public static MeshRenderer CreatePlayer(Animator animator) {
@@ -95,6 +96,7 @@ class VRCASetup : EditorWindow {
 		var desc3 = VRCA3Descriptor.FromGameObject(animator.gameObject);
 		if(desc3 != null) {
 			desc3.MergeAnimationLayer(VRCA3Descriptor.FX, Resources.Load<AnimatorController>("SMVRCAFX"));
+			FaceClips.Apply(animator, desc3);
 			desc3.MergeExpressions(Resources.Load<ScriptableObject>("SMVRCAMenu"),
 					Resources.Load<ScriptableObject>("SMVRCAParams"));
 			return;

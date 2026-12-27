@@ -16,6 +16,12 @@ float4 GetTileY(uint4 idx) {
 	return tileST.w + tileST.y*0.5 + tileST.y*(idx%tileCount.y);
 }
 static float4 layerRect = float4(0, 0, GetTileRect(134).z, 1);
+// Where a layer starts, measured from its edge of the frame (even layers: left, odd layers: right, mirrored).
+// Layers 0~11 are the original 3-column stripes. Layers 12+ start at any column: layer = 12 + 2*column + side.
+// Keep in sync with MotionLayout.LayerColumn and codec.layer_column.
+float layerOffset(uint layer) {
+	return layer < 12 ? layer/2 * layerRect.z : (layer/2 - 6) * tileST.x;
+}
 //// tile uv <-> color ////
 SamplerState LinearClamp, PointClamp;
 half4 RenderTile(ColorTile c, float2 uv) {

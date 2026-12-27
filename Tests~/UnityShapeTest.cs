@@ -116,9 +116,13 @@ public static class ShapeTest {
 		foreach(var n in notVis) Check(!BlendShapeSettings.IsVisemeOrBlinkShape(n), $"not viseme: {n}");
 
 		// header values round trip
-		var hv = MotionLayout.HeaderValues(0xA5C);
+		var hv = MotionLayout.HeaderValues(0xA5C, 21);
 		Check(hv[0] == (141, 0.75f), "header marker");
 		var fp = Enumerable.Range(0, 3).Sum(i => (int)(hv[1+i].value * 16) << (4*i));
 		Check(fp == 0xA5C, $"header fingerprint {fp:X}");
+		Check(hv[4].slot == 139 && (int)(hv[4].value*16) == 5 && hv[5].slot == 140 && (int)(hv[5].value*16) == 1, "header width");
+		Check(MotionLayout.PlayerLayers.Select(MotionLayout.LayerColumn).SequenceEqual(new[]{0, 0, 13, 13}), "player columns");
+		Check(MotionLayout.LayerColumn(11) == 15 && MotionLayout.LayerColumn(2) == 3, "original layers unchanged");
+		Check(MotionLayout.ColumnsFor(3*110 + 109) == 13 && MotionLayout.PlayersThatFit(13) == 3, "Druffle-sized avatar: 13 columns, 3 players");
 	}
 }

@@ -18,12 +18,21 @@ class VRCA3Descriptor {
 	}
 
 	public const int FX = 5;
-	public void MergeAnimationLayer(int type, AnimatorController source) {
-		serializedObject.FindProperty("customizeAnimationLayers").boolValue = true;
+	SerializedProperty FindAnimationLayer(int type) {
 		var baseAnimationLayers = serializedObject.FindProperty("baseAnimationLayers");
-		var animationLayer = Enumerable.Range(0, baseAnimationLayers?.arraySize??0)
+		return Enumerable.Range(0, baseAnimationLayers?.arraySize??0)
 			.Select(i => baseAnimationLayers.GetArrayElementAtIndex(i))
 			.FirstOrDefault(x => x.FindPropertyRelative("type")?.intValue == (int?)type);
+	}
+	public AnimatorController GetController(int type) =>
+		FindAnimationLayer(type)?.FindPropertyRelative("animatorController").objectReferenceValue as AnimatorController;
+	public void SetController(int type, AnimatorController controller) {
+		FindAnimationLayer(type).FindPropertyRelative("animatorController").objectReferenceValue = controller;
+		serializedObject.ApplyModifiedProperties();
+	}
+	public void MergeAnimationLayer(int type, AnimatorController source) {
+		serializedObject.FindProperty("customizeAnimationLayers").boolValue = true;
+		var animationLayer = FindAnimationLayer(type);
 		if(animationLayer != null) {
 			var isDefault = animationLayer.FindPropertyRelative("isDefault");
 			var animatorController = animationLayer.FindPropertyRelative("animatorController");

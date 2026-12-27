@@ -8,6 +8,7 @@ public class MotionLayout {
 	public readonly int[][] bones;
 	public readonly int[] blends;
 	public readonly int[] shapes; // video slot per BlendShapeSettings entry, -1 = no room
+	public readonly int columns;  // width of this avatar's section of the video, in tile columns
 	public MotionLayout(Skeleton skeleton, Morph morph, (int,int,int)[] boneLayout=null, (int,int,int)[] blendLayout=null,
 			int shapeCount=0) {
 		bones = new int[skeleton.bones.Length][];
@@ -37,10 +38,10 @@ public class MotionLayout {
 			bones[b] = new[]{slot, slot+1, slot+2};
 			genericEnd = slot+3;
 		}
-		// blendshapes: 1 slot each, counting down from the end of the generic range, so adding shapes never
-		// moves a bone and vice versa. Shapes that would overlap the generic bones are dropped.
-		shapes = Enumerable.Range(0, shapeCount).Select(k => GenericSlotEnd-1-k)
-			.Select(slot => slot >= genericEnd ? slot : -1).ToArray();
+		// blendshapes: 1 slot each, right after the generic bones, so the avatar's section stays as narrow as
+		// possible and leaves room for other players. Adding bones moves them, which the fingerprint catches.
+		shapes = Enumerable.Range(genericEnd, shapeCount).Select(slot => slot < GenericSlotEnd ? slot : -1).ToArray();
+		columns = ColumnsFor(genericEnd - GenericSlotStart + shapes.Count(x => x >= 0));
 		if(shapes.Contains(-1))
 			Debug.LogWarning($"[ShaderMotion] Only {shapes.Count(x => x >= 0)} of {shapeCount} blendshapes fit next to"
 				+ $" the generic bones; the rest are not recorded.");
@@ -53,22 +54,40 @@ public class MotionLayout {
 		}
 	}
 
-	// Generic bones start after upstream's reserved slots (130~144) and stop before column 37,
-	// where the mirrored stripe of layer 1 begins. Layers 2+ would overlap them too,
-	// so generic bones assume a single recorded avatar on layer 0.
+	// Generic bones and blendshapes start after upstream's reserved slots (130~144) and stop before column 37.
+	// How many players fit in one video depends on how wide everyone's section is, see PlayersThatFit.
 	public const int GenericSlotStart = 145;
 	public const int GenericSlotEnd = 37 * 45;
 	public const int MaxGenericBones = (GenericSlotEnd - GenericSlotStart) / 3;
 
-	// Header in upstream's reserved range: a marker, then a 12-bit fingerprint of the slot layout
-	// (4 bits per slot, coarse enough to survive video compression). Decoders compare it with the manifest.
+	// Several players in one video: P1 starts at the left edge, P2 at the right edge (mirrored), P3 at column 13
+	// going right, P4 next to it going left (mirrored). So P1+P2 may use 20 columns each, P1+P2+P3 13 each,
+	// and with all four P3 and P4 share 14. The Layer animations in VRC_Avatar_Addon use these values.
+	public static readonly int[] PlayerLayers = {0, 1, 38, 39};
+	// first column of a layer, counted from its edge of the frame. Same as layerOffset in VideoLayout.hlsl
+	public static int LayerColumn(int layer) => layer < 12 ? layer/2 * 3 : layer/2 - 6;
+	public static int ColumnsFor(int extraSlots) => (GenericSlotStart + extraSlots + 44) / 45;
+	public static int PlayersThatFit(int columns) => columns <= 7 ? 4 : columns <= 13 ? 3 : columns <= 20 ? 2 : 1;
+
+	// Header in upstream's reserved range, 4 bits per slot so it survives video compression:
+	// 139~140 section width in columns (low bits first), 141 marker, 142~144 12-bit fingerprint of the slot layout.
+	// Decoders compare the fingerprint with the manifest, and use the width to notice players that overlap.
 	public const int HeaderSlot = 141;
 	public const float HeaderMarker = 0.75f;
-	public static (int slot, float value)[] HeaderValues(int fingerprint) {
-		return new[]{(HeaderSlot, HeaderMarker)}.Concat(Enumerable.Range(0, 3).Select(i =>
-			(HeaderSlot+1+i, ((fingerprint >> (4*i) & 15) + 0.5f) / 16))).ToArray();
+	public static (int slot, float value)[] HeaderValues(int fingerprint, int columns) {
+		float Nibble(int x, int i) => ((x >> (4*i) & 15) + 0.5f) / 16;
+		return new[]{(HeaderSlot, HeaderMarker)}
+			.Concat(Enumerable.Range(0, 3).Select(i => (HeaderSlot+1+i, Nibble(fingerprint, i))))
+			.Concat(Enumerable.Range(0, 2).Select(i => (HeaderSlot-2+i, Nibble(columns, i)))).ToArray();
 	}
 
+	// one line for the editor UIs: how big this avatar's section is and who else fits next to it
+	public static string DescribeSize(Animator animator) {
+		var columns = Mathf.Min(ColumnsFor(GenericSlotEnd - GenericSlotStart - SlotsFree(animator)), GenericSlotEnd / 45);
+		var players = PlayersThatFit(columns);
+		return $"Uses {columns} of the video's 40 columns: " + (players == 1
+			? "too wide to share a video with a player this size." : $"up to {players} players this size fit in one video.");
+	}
 	// rough count of unused data slots for the editor UIs
 	public static int SlotsFree(Animator animator) {
 		return GenericSlotEnd - GenericSlotStart

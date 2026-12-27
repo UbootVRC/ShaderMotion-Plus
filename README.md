@@ -14,8 +14,8 @@
 *Status: body, physbone and blendshape recording have worked in VRChat, and a recording has been imported into Blender with both. Known problem: on one avatar that uses VRCFury, the blendshape data was missing from the video. The cause isn't known yet; see [Troubleshooting](INSTALL.md#troubleshooting).*
 
 1. **Pick the bones.** Add a `GenericBoneSettings` component to the avatar root (next to the Animator). Click **Add PhysBone chains** to append every transform a VRC PhysBone moves, and/or select other bones in the Hierarchy (e.g. ones moved by animations) and click **Add selected**.
-2. **Build the recorder** as usual (`CreateMeshRecorder` / *Setup Motion Recorder*). It now also encodes those bones: 3 slots each, from slot 145 up, room for ~500 bones. It also writes `<Avatar>Recorder.shadermotion.json` (the **manifest**) next to the recorder asset, in the `auto` folder. If you built the recorder before this existed, use *Animator ⋮ → ExportMotionManifest* instead of rebuilding.
-3. **Record** in VRChat as usual (layer 0, one avatar). The `GenericBoneSettings` component is editor-only and gets stripped on upload without a warning.
+2. **Build the recorder** as usual (`CreateMeshRecorder` / *Setup Motion Recorder*). It now also encodes those bones: 3 slots each, from slot 145 up, room for ~500 bones when filming alone. It also writes `<Avatar>Recorder.shadermotion.json` (the **manifest**) next to the recorder asset, in the `auto` folder. If you built the recorder before this existed, use *Animator ⋮ → ExportMotionManifest* instead of rebuilding.
+3. **Record** in VRChat as usual, or [several people in one video](#several-people-in-one-video). The `GenericBoneSettings` component is editor-only and gets stripped on upload without a warning.
 4. **Decode**, either in Blender (below, recommended for Blender users) or in Unity with a `MotionPlayer` on the *same avatar* with the *same* `GenericBoneSettings` list. Its PhysBones are switched off while playing so they don't fight the recorded motion (`Disable Phys Bones`).
 5. **Save a clip** with *Animator → AnimationRecorder*. **Raw bone transforms** (on by default) saves plain rotation curves for every bone plus hips position, for exporting the same skeleton to FBX/Blender. Turn it off for upstream's retargetable humanoid muscle curves.
 
@@ -25,7 +25,24 @@
 2. **Build the recorder** as above. For every listed mesh it swaps in a copy (`auto/<Avatar><Mesh>Shapes.mesh`) that looks and animates exactly like the original but carries a few hidden "probe" vertices, plus the recorder material. Whatever moves the face (visemes, OSC face tracking, gesture expressions, toggles) ends up in the video with no extra animator setup. Upload the avatar with the swapped meshes in place. **Restore original meshes** on the component puts the originals back. The component shows whether each face mesh has its probe mesh in place, and warns if an avatar optimizer (Avatar Optimizer, d4rk) is on the avatar: those rebuild meshes at upload and can strip the probes.
 3. In Blender the importer keys the matching **shape keys** (by name, on meshes the armature deforms, preferring the mesh named like the Unity renderer). Weights from 0 to 200% are kept.
 
-Each blendshape takes 1 slot. Slots are counted down from slot 1664 and share space with generic bones (~1500 slots in total: e.g. 300 physbones + 600 shapes). The inspector shows what's left. As with bones, only **append** to the list after recording with it. The recorder also writes a small header with a fingerprint of the slot layout, so the Blender importer can tell which manifest belongs to a video. Every build also keeps a copy named `...Recorder.layout-XXX.shadermotion.json`; if you pick a manifest from after a rebuild, the importer finds the matching copy in the same folder by itself. Generated files are named `<Avatar base>_<GameObject name>...`, so two avatars on the same base (e.g. two edits of one model) don't overwrite each other. Blendshapes aren't decoded by Unity's `MotionPlayer` / *AnimationRecorder* yet, only by the Blender add-on.
+Each blendshape takes 1 slot. They come right after the generic bones and share space with them (~1500 slots in total: e.g. 300 physbones + 600 shapes). The inspector shows what's left. After changing either list, older recordings need the manifest copy from before the change. The recorder also writes a small header with a fingerprint of the slot layout, so the Blender importer can tell which manifest belongs to a video. Every build also keeps a copy named `...Recorder.layout-XXX.shadermotion.json`; if you pick a manifest from after a rebuild, the importer finds the matching copy in the same folder by itself. Generated files are named `<Avatar base>_<GameObject name>...`, so two avatars on the same base (e.g. two edits of one model) don't overwrite each other. Blendshapes aren't decoded by Unity's `MotionPlayer` / *AnimationRecorder* yet, only by the Blender add-on.
+
+### Several people in one video
+
+*Status: works in automated tests (Unity's renderer to the Blender importer, up to four avatars). Not tried in VRChat yet. How to use it: [install guide](INSTALL.md#recording-several-people).*
+
+Everyone picks a different player in *ShaderMotion → Multiplayer*, and the person filming turns on **RecordOther**. Each avatar's data is packed into as few of the video's 40 tile columns as possible, and the inspector shows how many it takes.
+
+| Player | Layer | Starts at |
+|---|---|---|
+| P1 | 0 | left edge |
+| P2 | 1 | right edge, mirrored |
+| P3 | 38 | column 13 from the left, going right |
+| P4 | 39 | column 13 from the right, going left, mirrored |
+
+So P1 and P2 can use 20 columns each, P1 to P3 13 each, and with all four P3 and P4 get 7 each. An avatar with 110 physbones and 109 blendshapes takes 13. Layers 0 to 11 mean the same as upstream, and layers from 12 up start at any column (`layer = 12 + 2*column + side`).
+
+*Setup Animator* gives the avatar its own copies of the Layer and Recorder animations, so the face squares (which live on the face mesh) follow P1 to P4 and hide when Record is off. The header also stores the section's width, which lets the importer warn when it can see that players overlap.
 
 ### Importing straight into Blender (no Unity baking)
 
@@ -34,15 +51,15 @@ The `Blender~` folder holds a Blender add-on (tested on 2.93, 4.3, 4.5 and 5.3) 
 1. **Install ffmpeg** once, e.g. `winget install Gyan.FFmpeg`. Or download it and set its path in the add-on's preferences.
 2. **Install the add-on:** zip the `Blender~/shadermotion_import` folder, then in Blender go to *Edit → Preferences → Add-ons → Install from Disk* (on 4.2+ it's in the ⌄ menu at the top right) and enable *ShaderMotion Import*.
 3. Open the .blend (or FBX) of the **same avatar**, select its armature, and choose *File → Import → ShaderMotion Video*.
-4. Pick the recorded video. In the file browser's sidebar, set **Manifest** to the avatar's `.shadermotion.json`. Optional: start/length in seconds and the start frame.
+4. Pick the recorded video. In the file browser's sidebar, set **Manifest** to the avatar's `.shadermotion.json`. Optional: player, start/length in seconds and the start frame. **Player** finds the avatar's position in the video by its layout fingerprint.
 
 Bones are matched by name, and Unity's axes are lined up with Blender's automatically from the rest pose. Bone roll and FBX axis settings don't matter, but the armature's rest pose should match the avatar in Unity. Frames are resampled to the scene's frame rate. The recording should be the full, uncropped VRChat view, since the data grid spans the whole frame. Hips movement is relative to the recorder's root, so walking only appears if the recorder root stays fixed in the world (upstream's *Setup* prefab does this).
 
-Tests: `blender -b --factory-startup --python-exit-code 1 --python "Blender~/tests/test_import.py"` encodes a known pose and blendshape weights the way the recorder shader does, imports them, and checks every bone's position and shape key. `Tests~/UnityShapeTest.cs` checks the probe mesh generation inside Unity (instructions at its top).
+Tests: `blender -b --factory-startup --python-exit-code 1 --python "Blender~/tests/test_import.py"` encodes a known pose and blendshape weights the way the recorder shader does, imports them, and checks every bone's position and shape key. `Tests~/UnityShapeTest.cs` checks the probe mesh generation inside Unity (instructions at its top). `Tests~/UnityPlayersTest.cs` renders several avatars into one picture and `Tests~/check_players.py` decodes it with the add-on's code.
 
-Important: the video stores slot numbers, not bone names. Entry *i* of the list always lands in the same slots, so only **append** to the list after you've recorded with it. Missing entries keep their slots.
+Important: the video stores slot numbers, not bone names. Keep the manifest that belongs to each recording (the `.layout-XXX` copies do this for you). For decoding in Unity, only **append** to the bone list after you've recorded with it. Missing entries keep their slots.
 
-Known limits: rotation only (PhysBone stretch/squish isn't recorded yet), ~0.5° steps per angle, and generic bones overlap the stripes used by layers 1+.
+Known limits: rotation only (PhysBone stretch/squish isn't recorded yet), and ~0.5° steps per angle.
 
 **The audience plays the video stream** in different+any+multiple VRChat worlds, and **watches a 3D avatar puppet following the encoded motion**.
 

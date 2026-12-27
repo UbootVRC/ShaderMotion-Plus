@@ -6,13 +6,14 @@ when the recorder is built, or via the Animator's "ExportMotionManifest" menu) a
 bl_info = {
     "name": "ShaderMotion Import",
     "author": "ShaderMotion-Plus contributors",
-    "version": (0, 2, 0),
+    "version": (0, 3, 0),
     "blender": (2, 93, 0),
     "location": "File > Import > ShaderMotion Video",
     "description": "Decode ShaderMotion recordings (humanoid, physbones, blendshapes) onto an armature",
     "category": "Import-Export",
 }
 
+import os
 import re
 import numpy as np
 
@@ -20,7 +21,7 @@ from . import codec, solve, video
 
 try:
     import bpy
-    from bpy.props import FloatProperty, IntProperty, StringProperty
+    from bpy.props import EnumProperty, FloatProperty, IntProperty, StringProperty
     from bpy_extras.io_utils import ImportHelper
 except ImportError:  # imported outside Blender (tests)
     bpy = None
@@ -97,15 +98,80 @@ def _write_curves(fcurves, path, frames, values, group):
         fc.update()
 
 
-def decode_frames(manifest, frames, layer=0, progress=None):
+def decode_frames(manifest, frames, layer=0, progress=None, headers=None):
+    """Slot values (F, slots) of one layer. If headers is a dict, it is filled with {layer: (F, 6) header values}
+    for every player position, for find_players."""
     values = []
     for i, fr in enumerate(frames):
-        values.append(codec.read_slots(codec.frame_squares(fr), manifest.slots, layer))
+        squares = codec.frame_squares(fr)
+        values.append(codec.read_slots(squares, manifest.slots, layer))
+        if headers is not None:
+            for other in codec.PLAYER_LAYERS:
+                headers.setdefault(other, []).append(codec.read_slots(squares, solve.HEADER_SLOTS, other))
         if progress and i % 30 == 0:
             progress(i)
     if not values:
         raise RuntimeError("No video frames were read")
     return np.array(values)
+
+
+def player_name(layer):
+    return f"P{codec.PLAYER_LAYERS.index(layer) + 1}" if layer in codec.PLAYER_LAYERS else f"layer {layer}"
+
+
+def find_players(headers):
+    """{layer: header info} for every player that records in the video, from decode_frames' headers."""
+    found = {layer: solve.read_header(v) for layer, v in headers.items()}
+    return {layer: info for layer, info in found.items() if info}
+
+
+def _describe(players):
+    return ", ".join(f"{player_name(la)} (layout {p['fingerprint']:03X})" for la, p in players.items())
+
+
+def pick_player(manifest, players):
+    """Which player in the video this manifest belongs to. Returns (layer, message or ""). Prefers an exact layout
+    match, then a player whose layout has a .layout-XXX copy of the same avatar next to the manifest."""
+    if not players or manifest.fingerprint is None:
+        return 0, ""
+    hits = [la for la, p in players.items() if p["fingerprint"] == manifest.fingerprint]
+    if not hits and manifest.path:
+        folder = os.path.dirname(os.path.abspath(manifest.path))
+        for la, p in players.items():
+            other = solve.find_manifest(folder, p["fingerprint"], manifest.avatar)
+            if other and solve.Manifest.load(other).avatar == manifest.avatar:
+                hits.append(la)
+    if not hits:
+        if list(players) == [0]:
+            return 0, ""  # one player at the usual spot: check_header explains the mismatch
+        raise RuntimeError(f"None of the players in this video match this manifest. Found: {_describe(players)};"
+                           f" the manifest is layout {manifest.fingerprint:03X}. It may be another avatar's manifest, or another"
+                           " player's squares cover this one. Choose the right manifest, or set"
+                           " Player yourself.")
+    if len(hits) > 1:
+        return hits[0], (f"{' and '.join(player_name(x) for x in hits)} use the same avatar. Importing"
+                         f" {player_name(hits[0])}; set Player to import the other.")
+    return hits[0], ""
+
+
+def record_gap(header_values):
+    """(index of the first recorded frame, number of frames without a recording) for one player."""
+    on = np.abs(np.asarray(header_values)[:, 2] - solve.HEADER_MARKER) < 0.1
+    return int(np.argmax(on)), int((~on).sum())
+
+
+def overlap_message(layer, players):
+    """Warn if another player's squares cover this player's."""
+    me = players.get(layer)
+    if not me or not me["width"]:
+        return ""
+    mine = codec.layer_columns(layer, me["width"])
+    bad = [la for la, p in players.items() if la != layer and p["width"]
+           and mine & codec.layer_columns(la, p["width"])]
+    if not bad:
+        return ""
+    return (f"{player_name(layer)} and {' and '.join(player_name(x) for x in bad)} overlap in this video: their avatars"
+            " record too many bones and blendshapes to share it, so some of them will be wrong.")
 
 
 def _deformed_meshes(arm_obj):
@@ -161,7 +227,6 @@ def pick_manifest(manifest, values):
     fp = manifest.video_fingerprint(values)
     if fp is None or fp == manifest.fingerprint or not manifest.path:
         return manifest, ""
-    import os
     other = solve.find_manifest(os.path.dirname(os.path.abspath(manifest.path)), fp, manifest.avatar)
     if other is None:
         return manifest, ""
@@ -264,8 +329,14 @@ if bpy is not None:
         manifest_path: StringProperty(
             name="Manifest", subtype='FILE_PATH',
             description="The avatar's .shadermotion.json (in the Unity project, next to the Recorder asset)")
-        layer: IntProperty(name="Layer", default=0, min=0, max=11,
-                           description="Recorder layer (0 unless several avatars were recorded at once)")
+        player: EnumProperty(name="Player", default='AUTO', items=(
+            ('AUTO', "Find automatically", "Use the player whose avatar matches the manifest"),
+            ('0', "P1", "Left edge of the screen"),
+            ('1', "P2", "Right edge of the screen"),
+            ('38', "P3", "Middle of the screen, going right"),
+            ('39', "P4", "Middle of the screen, going left"),
+            ('CUSTOM', "Other layer", "Videos made with the original ShaderMotion on layers 2 to 11")))
+        layer: IntProperty(name="Layer", default=2, min=0, max=89, description="Recorder layer")
         start_time: FloatProperty(name="Start (s)", default=0, min=0, description="Skip this much of the video")
         duration: FloatProperty(name="Length (s)", default=0, min=0, description="0 = until the end")
         frame_start: IntProperty(name="Start Frame", default=1)
@@ -278,7 +349,9 @@ if bpy is not None:
             col = self.layout.column()
             col.label(text=f"Armature: {context.active_object.name}", icon='ARMATURE_DATA')
             col.prop(self, "manifest_path")
-            col.prop(self, "layer")
+            col.prop(self, "player")
+            if self.player == 'CUSTOM':
+                col.prop(self, "layer")
             col.prop(self, "start_time")
             col.prop(self, "duration")
             col.prop(self, "frame_start")
@@ -305,14 +378,39 @@ if bpy is not None:
             wm.progress_begin(0, max(1, int(length * fps)))
             try:
                 frames = video.iter_frames(ffmpeg, self.filepath, fps, self.start_time, self.duration)
-                values = decode_frames(manifest, frames, self.layer, progress=wm.progress_update)
+                layer = {'AUTO': 0, 'CUSTOM': self.layer}.get(self.player)
+                if layer is None:
+                    layer = int(self.player)
+                headers = {}
+                values = decode_frames(manifest, frames, layer, progress=wm.progress_update, headers=headers)
+                players = find_players(headers)
+                if self.player == 'AUTO':
+                    layer, note = pick_player(manifest, players)
+                    if note:
+                        self.report({'WARNING'}, note)
+                    if layer != 0:
+                        frames = video.iter_frames(ffmpeg, self.filepath, fps, self.start_time, self.duration)
+                        values = decode_frames(manifest, frames, layer, progress=wm.progress_update)
+                if len(players) > 1:
+                    self.report({'INFO'}, f"Players in this video: {_describe(players)}. Importing {player_name(layer)}.")
+                if layer in players:
+                    first, gap = record_gap(headers[layer])
+                    if gap:
+                        self.report({'WARNING'}, f"{player_name(layer)}'s squares are missing in {gap} of {len(values)}"
+                                    f" frames (Record was off or hidden), so the motion there is wrong. Recording"
+                                    f" starts at {self.start_time + first / fps:.1f} s: use that as Start to skip it.")
+                note = overlap_message(layer, players)
+                if note:
+                    self.report({'WARNING'}, note)
                 picked, note = pick_manifest(manifest, values)
                 if picked is not manifest:  # other slots: decode again with the matching manifest
                     self.report({'INFO'}, note)
                     manifest = picked
                     frames = video.iter_frames(ffmpeg, self.filepath, fps, self.start_time, self.duration)
-                    values = decode_frames(manifest, frames, self.layer, progress=wm.progress_update)
+                    values = decode_frames(manifest, frames, layer, progress=wm.progress_update)
                 name = bpy.path.display_name_from_filepath(self.filepath)
+                if layer != 0:
+                    name += f" {player_name(layer)}"
                 apply_motion(context.active_object, manifest, values, self.frame_start, name, self.report)
             except Exception as e:
                 self.report({'ERROR'}, str(e))

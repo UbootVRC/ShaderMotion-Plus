@@ -66,7 +66,7 @@ float2 GetBlendCoord(float4 data) {
 Texture2D_float _Bone;
 Texture2D_float _Shape;
 void MorphAndSkinVertex(inout VertInputSkin i, uint layer) {
-	_MotionDec_ST = float4(1, 1, layer/2 * layerRect.z, 0);
+	_MotionDec_ST = float4(1, 1, layerOffset(layer), 0);
 	if(layer & 1)
 		_MotionDec_ST.xz = float2(0, 1) - _MotionDec_ST.xz;
 	MorphVertex(i, _Shape);

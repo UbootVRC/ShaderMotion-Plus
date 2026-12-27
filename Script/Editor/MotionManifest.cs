@@ -50,6 +50,7 @@ public static class MotionManifest {
 		public BoneEntry[] bones;
 		public ShapeEntry[] shapes;
 		public int headerSlot = MotionLayout.HeaderSlot;
+		public int columns;         // width of the avatar's section of the video, in tile columns
 		public int fingerprint;     // 12-bit hash of bones[].slots and shapes[], also stored in the video header
 	}
 
@@ -104,6 +105,7 @@ public static class MotionManifest {
 			transforms = transforms.ToArray(),
 			bones = bones.ToArray(),
 			shapes = shapes,
+			columns = layout.columns,
 			fingerprint = Fingerprint(transforms, bones, shapes),
 		};
 	}

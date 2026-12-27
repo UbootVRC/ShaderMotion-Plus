@@ -2,7 +2,7 @@
 
 Records your whole avatar in VRChat (body, physbones, face) as colored squares on your screen, so Blender can turn the video back into animation. No coding needed.
 
-**Contents:** [Before you start](#before-you-start) · [Clean reinstall](#clean-reinstall) · [1. Add it to Unity](#1-add-it-to-unity) · [2. Set up the avatar](#2-set-up-the-avatar) · [3. Upload](#3-upload) · [4. Check it in VRChat](#4-check-it-in-vrchat) · [5. Record](#5-record) · [6. Import into Blender](#6-import-into-blender) · [Troubleshooting](#troubleshooting)
+**Contents:** [Before you start](#before-you-start) · [Clean reinstall](#clean-reinstall) · [1. Add it to Unity](#1-add-it-to-unity) · [2. Set up the avatar](#2-set-up-the-avatar) · [3. Upload](#3-upload) · [4. Check it in VRChat](#4-check-it-in-vrchat) · [5. Record](#5-record) · [Several people](#recording-several-people) · [6. Import into Blender](#6-import-into-blender) · [Troubleshooting](#troubleshooting)
 
 > [!WARNING]
 > This is a work in progress. Back up your Unity project first (in the Creator Companion, open the menu next to your project and make a backup).
@@ -73,12 +73,14 @@ This replaces the version you have online. To keep that one, click **Detach** in
 
 | Where | What it is | How to test it |
 |---|---|---|
-| Left side | Body and physbones | Walk, crouch, spin or jump |
-| Thin strip near the right edge, with a small gap after it | Face | Unmute and talk, or wait for a blink |
+| Left edge of the screen | Body and physbones | Walk, crouch, spin or jump |
+| The last few columns of that same block, on its right side | Face | Unmute and talk, or wait for a blink |
 
-A mostly gray face strip is normal while your face is still. The red targets on the ground are normal too. The squares don't show up in mirrors or VRChat camera photos.
+Mostly gray face squares are normal while your face is still. The red targets on the ground are normal too. The squares don't show up in mirrors or VRChat camera photos.
 
-**If the strip on the right is missing, stop here** and see [Troubleshooting](#troubleshooting). The recording won't have any face data.
+**If no squares on the right side of the block change when you talk or blink, stop here** and see [Troubleshooting](#troubleshooting). The recording won't have any face data.
+
+(Avatars uploaded before December 26, 2026 have the face in a separate strip near the right edge of the screen instead.)
 
 ## 5. Record
 
@@ -87,6 +89,38 @@ A mostly gray face strip is normal while your face is still. The red targets on 
 3. Turn on **Record**, close the menu, and start with a short 10 second test.
 
 Don't crop the video or add borders to it afterwards.
+
+## Recording several people
+
+> [!NOTE]
+> This is new. It works in automated tests in Unity and Blender, but nobody has tried it in VRChat yet.
+
+There are two ways:
+
+- **Everyone records their own screen (best quality).** Everybody stays on P1 and films with **RecordOther** off. Your own screen has your exact movement. On someone else's screen, your body arrives over the network and your physbones are simulated again there.
+- **One person films everybody.** Easier to line up, because it's all one video. That's what the rest of this section is about.
+
+**Before the shoot**, everyone needs this version of ShaderMotion on their avatar. If you set yours up before December 26, 2026, replace the `ShaderMotion` folder in `Assets` with the new one, click **Setup Motion Recorder** and then **Setup Animator**, and upload again.
+
+**How many people fit** depends on how much each avatar records. **Blend Shape Settings** and **Generic Bone Settings** show it as "Uses 13 of the video's 40 columns":
+
+| People | Biggest size for each |
+|---|---|
+| P1 + P2 | 20 columns each |
+| P1 + P2 + P3 | 13 columns each |
+| P1 + P2 + P3 + P4 | P1 and P2: 13 columns. P3 and P4: 7 columns |
+
+Too big? Remove bones or face shapes you don't need from the two lists, then set up and upload again.
+
+**In VRChat**
+
+1. Go to a private world. The person filming needs everyone's avatar fully shown (shaders and animations on in the safety settings).
+2. Everyone picks a **different** player in **ShaderMotion → Multiplayer**: P1, P2, P3 or P4.
+3. To line up positions, everyone stands on the same spot facing the same way, one after another, and uses **Calibrate** there.
+4. Everyone turns on **Record**. The person filming also turns on **Multiplayer → RecordOther**.
+5. Check that every player has their own block of squares: P1 on the left edge, P2 on the right edge, P3 and P4 in the middle. Stay within about 8 meters of the person filming, or your squares can disappear.
+
+**In Blender**, import the same video once per person: select that person's armature and choose **their** manifest. The importer finds which player it is. If two people use the same avatar, set **Player** yourself.
 
 ## 6. Import into Blender
 
@@ -106,13 +140,14 @@ Don't crop the video or add borders to it afterwards.
 1. Open the Blender file or FBX of the **same avatar**, in its normal rest pose, and select its armature.
 2. Go to **File → Import → ShaderMotion Video** and click your video.
 3. In the panel on the side, set **Manifest** to the file ending in `Recorder.shadermotion.json`. It's in the `auto` folder next to your avatar's FBX in the Unity project.
-4. Click **Import ShaderMotion Video**.
+4. Leave **Player** on **Find automatically**, unless two people in the video use the same avatar.
+5. Click **Import ShaderMotion Video**.
 
 Tested on Blender 2.93, 4.3, 4.5 and 5.3.
 
 ## Troubleshooting
 
-**The right strip (face) is missing in VRChat**
+**The face squares are missing in VRChat**
 1. Make sure you set up and uploaded the original avatar, not a `VRCF Test Copy for ...`.
 2. Select the original avatar in Unity. Blend Shape Settings should say **probe mesh in place** and show your face mesh, not the suit. If it says **still the original mesh**, click **Setup Motion Recorder**, then **Setup Animator**, and upload again.
 3. If you use Avatar Optimizer or d4rkAvatarOptimizer, take it off for a test upload. They rebuild meshes and can remove the face data.
@@ -126,7 +161,16 @@ Tested on Blender 2.93, 4.3, 4.5 and 5.3.
 - The recorder was rebuilt after that video was uploaded or recorded, or the manifest belongs to another avatar. The message names the file to pick, ending in `.layout-XXX.shadermotion.json`.
 
 **Blender says there's no blendshape data**
-- The right strip was missing or never changed in the video. See the first item.
+- The face squares were missing or never changed in the video. See the first item.
+
+**Blender says none of the players match**
+- The manifest belongs to someone else in the video, or another player's squares cover this one. The message lists who it found.
+
+**Blender says two players overlap**
+- Their avatars record too much to share one video. See [Recording several people](#recording-several-people).
+
+**Someone's face squares don't follow P1 to P4**
+- Their avatar still has the old setup. Click **Setup Motion Recorder**, then **Setup Animator**, and upload again.
 
 **The face mesh disappeared in Unity**
 - The `auto` folder was deleted before restoring the mesh. Select the face mesh, right-click **Mesh** on its Skinned Mesh Renderer and choose **Revert**, then do the same for **Materials**. If there's no Revert, use your backup.
